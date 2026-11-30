@@ -73,7 +73,7 @@ export function BoardPage() {
         <button className="btn board-test" onClick={async () => {
           setSoundOk(await tryUnlock());
           chime(1);
-          window.setTimeout(() => speak(announcementText({ teacher_name: "홍길동", student_id: "10203", category: "question" })), 900);
+          window.setTimeout(() => speak(announcementText({ teacher_name: "홍길동", student_id: "10203" })), 900);
         }}>🔊 음성 안내 시험</button>
       )}
     </main>

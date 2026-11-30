@@ -77,13 +77,19 @@ export function speak(text: string): boolean {
   return true;
 }
 
-// 받침이 있으면 "으로", 없거나 ㄹ이면 "로"
-const CATEGORY_WITH_PARTICLE: Record<string, string> = {
-  question: "질문으로", consult: "상담으로", submit: "제출로", etc: "용건으로",
-};
+const DIGIT_KO = ["공", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
 
-/** "예시교사1 선생님, 학번 1 0 2 0 3 학생이 질문으로 찾습니다." 학번은 한 자리씩 읽는다. */
-export function announcementText(c: { teacher_name?: string; student_id?: string | null; category: string }): string {
-  const who = c.student_id ? `학번 ${c.student_id.split("").join(" ")} 학생이` : "학생이";
-  return `${c.teacher_name ?? ""} 선생님, ${who} ${CATEGORY_WITH_PARTICLE[c.category] ?? ""} 찾습니다.`;
+/**
+ * 학번 읽기(사용자 지정 2026-11-30): 앞 세 자리는 한 자리씩, 4·5번째는 붙여서.
+ * 10203 → "일 공 이 공삼", 30113 → "삼 공 일 일삼". 숫자 대신 한글로 넘겨 TTS가 "만이백삼"처럼 읽지 않게 한다.
+ */
+export function studentIdSpeech(id: string): string {
+  const ko = id.split("").map((d) => DIGIT_KO[Number(d)] ?? d);
+  return [...ko.slice(0, 3), ko.slice(3).join("")].filter(Boolean).join(" ");
+}
+
+/** "예시교사1 선생님, 일 공 이 공삼 학생이 복도에 있습니다." */
+export function announcementText(c: { teacher_name?: string; student_id?: string | null }): string {
+  const who = c.student_id ? `${studentIdSpeech(c.student_id)} 학생이` : "학생이";
+  return `${c.teacher_name ?? ""} 선생님, ${who} 복도에 있습니다.`;
 }

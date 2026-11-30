@@ -54,11 +54,11 @@ class Settings(BaseSettings):
     CALL_COOLDOWN_S: int = 180
     CALL_DAILY_LIMIT: int = 10
     # 교무실 공용 화면이 교사·학번을 소리 내어 읽는 조건(사용자 요청 2026-11-30).
-    # unanswered: 응답 없이 DELAY초가 지나면, 이후 DELAY초마다 최대 REPEAT번
+    # unanswered(사용자 지정): 교사 기기로 간 알림에 DELAY초 동안 응답이 없으면 읽는다. REPEAT>1이면 DELAY초마다 다시
     # immediate: 호출 즉시 한 번 / unreachable: 교사 화면이 연결되지 않았을 때만 즉시 한 번 / off
     BOARD_TTS_MODE: Literal["unanswered", "immediate", "unreachable", "off"] = "unanswered"
     BOARD_TTS_DELAY_S: int = Field(60, ge=1)
-    BOARD_TTS_REPEAT: int = Field(3, ge=1, le=10)
+    BOARD_TTS_REPEAT: int = Field(1, ge=1, le=10)
     TEACHER_PENDING_MAX: int = 5
     SLOT_MINUTES: int = 10
     BOOKING_CLOSE_MIN: int = 30
