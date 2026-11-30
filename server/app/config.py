@@ -1,0 +1,110 @@
+"""설정. PLAN 0.2의 가정값은 모두 여기서 환경 변수로 바꿀 수 있다.
+
+비밀값에는 기본값을 두지 않는다(CLAUDE.md). 비밀값이 필요한 단계(M6 웹푸시, M7b FCM)에서
+필수 항목을 추가하고, 없으면 시작에 실패하게 한다.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TC_",
+        env_file=None,
+        extra="ignore",
+    )
+
+    # 기본
+    DOMAIN: str = Field(..., description="HTTPS 도메인. Origin 검사와 쿠키에 쓴다. 기본값 없음.")
+    DB_PATH: Path = Field(..., description="SQLite 파일 경로")
+    APP_ORIGINS: list[str] = Field(
+        default_factory=list,
+        description="교사 앱(Capacitor)의 origin. CORS와 Origin 검사에서 허용한다.",
+    )
+    TRUSTED_PROXIES: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1", "::1"],
+        description="X-Forwarded-For를 믿을 프록시(Caddy) 주소",
+    )
+
+    # PLAN 0.2
+    STUDENT_ID_REGEX: str = r"^\d{5}$"
+    WORK_START: str = "08:00"
+    WORK_END: str = "17:00"
+    HEARTBEAT_INTERVAL_S: int = 30
+    HEARTBEAT_TIMEOUT_S: int = 90
+    IDLE_AWAY_S: int = 900
+    ESCALATION_STEP_S: int = 45
+    CALL_TTL_S: int = 180
+    CALL_COOLDOWN_S: int = 180
+    CALL_DAILY_LIMIT: int = 10
+    TEACHER_PENDING_MAX: int = 5
+    SLOT_MINUTES: int = 10
+    BOOKING_CLOSE_MIN: int = 30
+    STUDENT_ACTIVE_APPT_MAX: int = 3
+    AUTH_QR_ENABLED: bool = False
+    STUDENT_ALLOWED_CIDRS: list[str] = Field(default_factory=list)
+    KIOSK_MANUAL_ID_ENABLED: bool = True
+
+    # 인증 (PLAN 4)
+    DEVICE_COOKIE_DAYS: int = 180
+    SHARED_SESSION_S: int = 3600
+    STUDENT_PERSONAL_DEVICE_MAX: int = 3
+    PAIR_CODE_TTL_H: int = 24
+    PHONE_CODE_TTL_MIN: int = 10
+
+    # 속도 제한 (PLAN 4.4): 횟수 / 창(초)
+    RL_PAIR_FAIL_PER_IP: int = 10
+    RL_PAIR_FAIL_WINDOW_S: int = 600
+    RL_STUDENT_REGISTER_PER_IP: int = 30
+    RL_STUDENT_REGISTER_WINDOW_S: int = 600
+    RL_KIOSK_CALL_PER_MIN: int = 10
+    RL_WRITE_PER_DEVICE_PER_MIN: int = 30
+
+    @field_validator("STUDENT_ID_REGEX")
+    @classmethod
+    def _regex_compiles(cls, v: str) -> str:
+        re.compile(v)
+        return v
+
+    @field_validator("WORK_START", "WORK_END")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
+            raise ValueError("HH:MM 형식이어야 합니다")
+        return v
+
+    @field_validator("STUDENT_ALLOWED_CIDRS")
+    @classmethod
+    def _cidrs(cls, v: list[str]) -> list[str]:
+        for c in v:
+            ipaddress.ip_network(c, strict=False)
+        return v
+
+    @field_validator("DOMAIN")
+    @classmethod
+    def _domain(cls, v: str) -> str:
+        v = v.strip()
+        if not v or "/" in v or ":" in v.replace("localhost:", ""):
+            raise ValueError("도메인 이름만 적습니다(예: call.example.kr)")
+        return v
+
+    @property
+    def site_origin(self) -> str:
+        return f"https://{self.DOMAIN}"
+
+    @property
+    def database_url(self) -> str:
+        return f"sqlite:///{self.DB_PATH}"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
