@@ -25,7 +25,7 @@
 | `monitor-pi/` | 교무실 모니터(Raspberry Pi Zero 2 W) | M0(`m0/`), M6 |
 | `kiosk-android/` | 복도 단말기 WebView 앱(Toss Front 2) | M0(`m0/`), M6 |
 | `mobile-teacher/` | 교사 휴대폰 앱(Capacitor) | M7b |
-| `deploy/` | EC2 배포 파일, `env.example` | M7 |
+| `deploy/` | EC2 설치 스크립트, Caddy, systemd, 백업. 순서는 [`deploy/README.md`](deploy/README.md) | M7 준비됨 |
 | `data-templates/` | 가져오기 CSV 형식 예시(가짜 데이터) | M1 |
 | `tools/` | 시뮬레이터, M0 시험 서버 | M0, M2, M3 |
 

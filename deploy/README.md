@@ -1,6 +1,98 @@
-# deploy
+# deploy: EC2 설치 (PLAN 11)
 
-M7(PLAN 11장)에서 `Caddyfile`, `teachercall.service`, `backup.sh`, `backup.timer`를 만든다. 지금은 `env.example`만 있다.
+도메인 `callt.gcflarchive.co.kr`, Ubuntu 24.04 arm64(t4g.micro), Session Manager로 접속하는 기준이다. 스크립트는 AWS 자원을 만들거나 바꾸지 않는다.
 
-- uvicorn 워커는 반드시 1개(`--workers 1`).
-- AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자 승인 뒤에만 한다.
+## 설치 전에 AWS에서 직접 할 것
+
+1. 인스턴스: Ubuntu 24.04 arm64, gp3 20GB 암호화, IMDSv2 필수.
+2. Session Manager: 인스턴스 역할에 `AmazonSSMManagedInstanceCore` 정책.
+3. 보안 그룹: 인바운드 80, 443만 전체 허용. 22는 열지 않는다.
+4. Elastic IP를 붙이고, DNS에 `callt.gcflarchive.co.kr` A 레코드 → 그 Elastic IP.
+   확인: 개발 PC에서 `nslookup callt.gcflarchive.co.kr`이 Elastic IP를 보여야 한다. 그래야 인증서가 발급된다.
+
+## 설치 (Session Manager에 붙여 넣기)
+
+PR이 main에 합쳐지기 전:
+
+```
+curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/claude/project-thread-76s4g7/deploy/install.sh \
+  | sudo TC_REF=claude/project-thread-76s4g7 bash -s -- callt.gcflarchive.co.kr
+```
+
+합쳐진 뒤:
+
+```
+curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/install.sh \
+  | sudo bash -s -- callt.gcflarchive.co.kr
+```
+
+10~15분 걸린다(웹 빌드 포함). 마지막에 `서버 정상.`과 `설치 완료`가 나오면 끝이다. 업데이트도 같은 명령을 다시 실행한다. 설정 파일과 DB는 그대로 둔다.
+
+스크립트가 하는 일:
+- 패키지: Caddy, Python 3.12, sqlite3, 자동 보안 업데이트
+- 메모리 1GB라서 2GB 스왑 파일
+- 웹 빌드용 Node.js(체크섬 확인)
+- 코드 `/opt/teachercall/src`, 웹 `/opt/teachercall/web`, DB `/var/lib/teachercall`, 설정 `/etc/teachercall/env`(권한 600)
+- 서비스: `teachercall`(127.0.0.1:8000, 워커 1개, 전용 사용자), `caddy`(HTTPS, 인증서 자동), `teachercall-backup.timer`(매일 03:30)
+
+## 설치 뒤
+
+브라우저에서 `https://callt.gcflarchive.co.kr` 이 열리면 인증서까지 된 것이다.
+
+1. 명단 올리기. 실제 명단은 git에 넣지 않고 서버에서 직접 만든다. Session Manager에서 붙여 넣는다.
+   ```
+   sudo tee /var/lib/teachercall/import/offices.csv >/dev/null <<'CSV'
+   name
+   교무실A
+   CSV
+   sudo tee /var/lib/teachercall/import/teachers.csv >/dev/null <<'CSV'
+   name,office
+   홍길동,교무실A
+   CSV
+   sudo chown teachercall /var/lib/teachercall/import/*.csv
+   sudo teachercall import offices /var/lib/teachercall/import/offices.csv --dry-run
+   sudo teachercall import offices /var/lib/teachercall/import/offices.csv
+   sudo teachercall import teachers /var/lib/teachercall/import/teachers.csv
+   ```
+2. 기기 등록 코드. 코드를 각 기기의 화면에 넣는다.
+   ```
+   sudo teachercall pair-code admin             # 관리자 → /admin
+   sudo teachercall pair-code kiosk 교무실A      # 복도 토스프론트 → /kiosk
+   sudo teachercall pair-code board 교무실A      # 스탠바이미 → /board
+   sudo teachercall pair-code teacher 홍길동     # 교사 PC → /teacher
+   ```
+3. `/admin`에서 자리 배치를 저장한다.
+
+## 자주 쓰는 명령
+
+| 할 일 | 명령 |
+| --- | --- |
+| 서버 상태 | `systemctl status teachercall caddy` |
+| 서버 로그 | `sudo journalctl -u teachercall -n 100` |
+| 설정 바꾸기 | `sudo nano /etc/teachercall/env` 후 `sudo systemctl restart teachercall` |
+| 기기 목록·폐기 | `sudo teachercall devices list` / `sudo teachercall devices revoke 번호` |
+| 지금 백업 | `sudo systemctl start teachercall-backup` |
+| 백업 목록 | `sudo ls -l /var/lib/teachercall/backups` |
+| 복원 | `sudo /opt/teachercall/src/deploy/restore.sh /var/lib/teachercall/backups/파일.db.gz` |
+
+설정 파일 주의: JSON 값은 작은따옴표로 감싼다. 예) `TC_STUDENT_ALLOWED_CIDRS='["203.0.113.0/24"]'`
+
+## 백업
+
+- 매일 서울 03:30에 `sqlite3 .backup`을 하고, 손상 검사를 한 뒤 압축한다. 서버 안에 14일 보관한다.
+- 같은 디스크 밖 보관(PLAN 11)은 둘 중 하나를 AWS에서 직접 설정한다.
+  - 쉬운 방법: EC2 콘솔 → 수명 주기 관리자(Data Lifecycle Manager)에서 이 볼륨의 매일 스냅샷, 7~14개 보관.
+  - S3: 버킷과 인스턴스 역할 권한(`s3:PutObject`)을 만들고, `aws` CLI를 설치한 뒤 `/etc/teachercall/env`에 `TC_BACKUP_S3_URI=s3://버킷/teachercall`을 넣는다.
+- 복원은 처음 한 번 시험한다: `sudo systemctl start teachercall-backup` → 위 복원 명령 → 화면이 그대로인지 확인.
+
+## 파일
+
+| 파일 | 내용 |
+| --- | --- |
+| `install.sh` | 설치·업데이트 |
+| `Caddyfile` | HTTPS, `/api/*` 프록시(`/api/stream`은 버퍼링 없음), 웹 정적 파일과 SPA |
+| `teachercall.service` | 서버. 워커 1개, 전용 사용자, systemd 보안 옵션 |
+| `teachercall-backup.service`, `.timer`, `backup.sh` | 매일 백업, 14일 보관, 선택적 S3 |
+| `restore.sh` | 백업 복원(기존 DB는 옆에 남김) |
+| `teachercall-cli` | `/usr/local/bin/teachercall`. 관리 CLI를 서버와 같은 사용자·설정으로 실행 |
+| `env.example` | 설정 파일 원본 |

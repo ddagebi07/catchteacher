@@ -1,0 +1,40 @@
+# 교사 호출 서버(PLAN 11). uvicorn 워커는 반드시 1개(SSE 브로커와 스케줄러가 메모리에 있음).
+[Unit]
+Description=Teacher call server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teachercall
+Group=teachercall
+WorkingDirectory=/opt/teachercall/src/server
+EnvironmentFile=/etc/teachercall/env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/opt/teachercall/venv/bin/python -m app.cli init-db
+ExecStart=/opt/teachercall/venv/bin/uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000 --workers 1 --no-server-header
+Restart=always
+RestartSec=3
+StateDirectory=teachercall
+StateDirectoryMode=0700
+UMask=0077
+
+# 보안 옵션
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/teachercall
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

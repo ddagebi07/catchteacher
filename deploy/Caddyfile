@@ -1,0 +1,37 @@
+# 교사 호출 Caddy 설정(PLAN 11). install.sh가 __DOMAIN__을 실제 도메인으로 바꿔 /etc/caddy/Caddyfile에 둔다.
+# 인증서는 Caddy가 Let's Encrypt로 자동 발급·갱신한다(80, 443이 열려 있고 도메인 A 레코드가 이 서버를 가리켜야 함).
+# 접근 로그는 남기지 않는다(토큰·학번이 섞일 여지를 없앰).
+
+__DOMAIN__ {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# 실시간 연결(SSE): 버퍼링·압축 없이 바로 흘려보낸다.
+	handle /api/stream {
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/* {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# 웹 화면: 빌드 결과 정적 파일, 없는 경로는 index.html(SPA)
+	handle {
+		root * /opt/teachercall/web
+		encode zstd gzip
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
