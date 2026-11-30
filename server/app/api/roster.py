@@ -1,0 +1,204 @@
+"""교무실·선생님 명단 관리(관리자 웹). 사용자 지시 2026-12-01: CSV 대신 화면에서도 설정한다.
+
+- 지우지 않고 active로 끈다(지난 호출 기록이 교사를 가리키므로).
+- 활성 선생님 이름은 서로 달라야 한다(가져오기·등록 코드가 이름으로 찾음, PLAN 10).
+- 선생님을 끄거나 다른 교무실로 옮기면 자리 배치에서 빼고, 기다리는 호출은 UNAVAILABLE로 끝낸다.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.api.auth import ADMIN_KINDS, Auth, require
+from app.api.layout import layout_of
+from app.db import get_session, queue_event
+from app.errors import ApiError
+from app.models import Office, Seat, Teacher
+from app.schemas import Strict
+from app.services import audit, events
+from app.services import presence as presence_service
+
+router = APIRouter(prefix="/admin", tags=["명단(관리자)"])
+ADMIN = require(*ADMIN_KINDS)
+
+
+class OfficeRow(BaseModel):
+    id: int
+    name: str
+    active: bool
+    teacher_count: int
+
+
+class TeacherRow(BaseModel):
+    id: int
+    name: str
+    office_id: int
+    active: bool
+
+
+class RosterOut(BaseModel):
+    offices: list[OfficeRow]
+    teachers: list[TeacherRow]
+
+
+class OfficeCreate(Strict):
+    name: str = Field(min_length=1, max_length=50)
+
+
+class OfficePatch(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    active: bool | None = None
+
+
+class TeacherCreate(Strict):
+    name: str = Field(min_length=1, max_length=50)
+    office_id: int
+
+
+class TeacherPatch(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    office_id: int | None = None
+    active: bool | None = None
+
+
+def _clean(name: str) -> str:
+    n = " ".join(name.split())
+    if not n:
+        raise ApiError(400, "invalid_request", "이름을 입력하세요.")
+    return n
+
+
+def roster(db: Session) -> RosterOut:
+    counts = dict(
+        db.execute(
+            select(Teacher.office_id, func.count()).where(Teacher.active.is_(True)).group_by(Teacher.office_id)
+        ).all()
+    )
+    offices = db.scalars(select(Office).order_by(Office.active.desc(), Office.name)).all()
+    teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
+    return RosterOut(
+        offices=[OfficeRow(id=o.id, name=o.name, active=o.active, teacher_count=counts.get(o.id, 0)) for o in offices],
+        teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active) for t in teachers],
+    )
+
+
+def _changed(db: Session) -> None:
+    queue_event(db, "roster.changed", {}, events.everyone)
+
+
+def _office_or_404(db: Session, office_id: int) -> Office:
+    o = db.get(Office, office_id)
+    if o is None:
+        raise ApiError(404, "not_found", "교무실을 찾을 수 없습니다.")
+    return o
+
+
+def _unique_office_name(db: Session, name: str, except_id: int | None = None) -> None:
+    q = select(Office.id).where(Office.name == name)
+    if except_id is not None:
+        q = q.where(Office.id != except_id)
+    if db.scalar(q) is not None:
+        raise ApiError(409, "duplicate_name", f"'{name}' 교무실이 이미 있습니다.")
+
+
+def _unique_teacher_name(db: Session, name: str, except_id: int | None = None) -> None:
+    q = select(Teacher.id).where(Teacher.name == name, Teacher.active.is_(True))
+    if except_id is not None:
+        q = q.where(Teacher.id != except_id)
+    if db.scalar(q) is not None:
+        raise ApiError(409, "duplicate_name", f"'{name}' 선생님이 이미 있습니다. 동명이인이면 이름 뒤에 구분을 붙이세요.")
+
+
+def _remove_from_layout(db: Session, teacher: Teacher, office_id: int) -> None:
+    res = db.execute(delete(Seat).where(Seat.teacher_id == teacher.id))
+    if res.rowcount:
+        db.flush()
+        queue_event(db, "layout.changed", layout_of(db, office_id).model_dump(), events.everyone)
+
+
+@router.get("/roster", response_model=RosterOut, summary="교무실·선생님 명단(꺼진 것 포함)")
+def get_roster(_: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    return roster(db)
+
+
+@router.post("/offices", response_model=RosterOut, status_code=201, summary="교무실 추가")
+def add_office(body: OfficeCreate, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    name = _clean(body.name)
+    _unique_office_name(db, name)
+    o = Office(name=name, active=True)
+    db.add(o)
+    db.flush()
+    audit.record(db, "office.added", f"office:{o.id}", None, auth.device.id)
+    _changed(db)
+    return roster(db)
+
+
+@router.patch("/offices/{office_id}", response_model=RosterOut, summary="교무실 이름 바꾸기·끄기·켜기")
+def patch_office(
+    office_id: int, body: OfficePatch, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
+) -> RosterOut:
+    o = _office_or_404(db, office_id)
+    if body.name is not None:
+        name = _clean(body.name)
+        _unique_office_name(db, name, office_id)
+        o.name = name
+    if body.active is False and o.active:
+        n = db.scalar(select(func.count()).select_from(Teacher).where(
+            Teacher.office_id == office_id, Teacher.active.is_(True)))
+        if n:
+            raise ApiError(409, "office_not_empty", f"선생님 {n}명이 있습니다. 먼저 다른 교무실로 옮기거나 끄세요.")
+    if body.active is not None:
+        o.active = body.active
+    db.flush()
+    audit.record(db, "office.changed", f"office:{o.id}", body.model_dump(exclude_none=True, exclude={"name"}),
+                 auth.device.id)
+    _changed(db)
+    return roster(db)
+
+
+@router.post("/teachers", response_model=RosterOut, status_code=201, summary="선생님 추가")
+def add_teacher(body: TeacherCreate, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    name = _clean(body.name)
+    o = _office_or_404(db, body.office_id)
+    if not o.active:
+        raise ApiError(409, "office_inactive", "꺼진 교무실에는 선생님을 넣을 수 없습니다.")
+    _unique_teacher_name(db, name)
+    t = Teacher(name=name, office_id=o.id, active=True)
+    db.add(t)
+    db.flush()
+    audit.record(db, "teacher.added", f"teacher:{t.id}", {"office_id": o.id}, auth.device.id)
+    _changed(db)
+    return roster(db)
+
+
+@router.patch("/teachers/{teacher_id}", response_model=RosterOut, summary="선생님 이름·교무실 바꾸기, 끄기·켜기")
+def patch_teacher(
+    teacher_id: int, body: TeacherPatch, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
+) -> RosterOut:
+    t = db.get(Teacher, teacher_id)
+    if t is None:
+        raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    old_office = t.office_id
+    will_be_active = t.active if body.active is None else body.active
+    if body.name is not None:
+        t.name = _clean(body.name)
+    if will_be_active:
+        _unique_teacher_name(db, t.name, t.id)
+    if body.office_id is not None and body.office_id != t.office_id:
+        o = _office_or_404(db, body.office_id)
+        if not o.active:
+            raise ApiError(409, "office_inactive", "꺼진 교무실로는 옮길 수 없습니다.")
+        t.office_id = o.id
+    if body.active is not None:
+        t.active = body.active
+    db.flush()
+    if (not t.active) or t.office_id != old_office:
+        _remove_from_layout(db, t, old_office)
+        presence_service._close_pending_as_unavailable(db, t)
+    audit.record(db, "teacher.changed", f"teacher:{t.id}", body.model_dump(exclude_none=True, exclude={"name"}),
+                 auth.device.id)
+    _changed(db)
+    return roster(db)

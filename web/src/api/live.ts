@@ -9,7 +9,7 @@ export type LiveEvent = { type: string; data: any };
 export type ConnState = "connecting" | "live" | "polling" | "offline";
 
 const BACKOFF = [1, 2, 4, 8, 16, 30];
-const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "appointment.changed"];
+const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "roster.changed", "appointment.changed"];
 
 export function useLive(onEvent?: (e: LiveEvent) => void, enabled = true) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -23,7 +23,11 @@ export function useLive(onEvent?: (e: LiveEvent) => void, enabled = true) {
       setSnap(await get<Snapshot>("/snapshot"));
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setAuthError(true);
+      if (e instanceof ApiError && e.status === 401) {
+        // 기기가 폐기·만료됨: 새로 고쳐 등록 코드 화면(DeviceGate)으로 돌아간다.
+        setAuthError(true);
+        window.location.reload();
+      }
       return false;
     }
   }, []);

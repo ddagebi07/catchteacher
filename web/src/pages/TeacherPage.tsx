@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me } from "../api/types";
-import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, useClock } from "../components/common";
+import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, tName, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
 // 교사 PC 웹(최소 구성): 상태 전환과 쌓인 호출 확인·응답.
@@ -47,7 +47,7 @@ export function TeacherPage({ me }: { me: Me }) {
   return (
     <main className="page">
       <div className="topbar">
-        <h1>{me.teacher?.name} 선생님</h1>
+        <h1>{tName(me.teacher?.name)}</h1>
         {t && <StatusBadge t={t} />}
       </div>
       <div className="stack">

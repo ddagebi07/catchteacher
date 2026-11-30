@@ -14,6 +14,9 @@ export function statusView(t: Pick<TeacherStatus, "status" | "call_mode" | "unre
   return { text: "재실", tone: "success" };
 }
 
+/** 화면에 보이는 선생님 이름: 이름 뒤에 T(사용자 지정 2026-12-01). 음성 안내는 "선생님"으로 읽는다. */
+export const tName = (name: string | undefined | null) => (name ? `${name}T` : "");
+
 /** 상태 메시지와 자동 해제 시각. "회의 중 · 13:00까지" */
 export function noteText(t: Pick<TeacherStatus, "note" | "note_until">): string {
   if (!t.note) return "";

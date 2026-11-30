@@ -1,0 +1,16 @@
+# DB 백업(PLAN 11): sqlite3 .backup → gzip, 14일 보관. teachercall-backup.timer가 매일 실행한다.
+[Unit]
+Description=Teacher call DB backup
+
+[Service]
+Type=oneshot
+User=teachercall
+Group=teachercall
+EnvironmentFile=/etc/teachercall/env
+ExecStart=/opt/teachercall/src/deploy/backup.sh
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/teachercall

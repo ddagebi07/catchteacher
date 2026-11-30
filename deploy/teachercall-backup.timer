@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily teacher call DB backup
+
+[Timer]
+# 서버 시간대 설정과 상관없이 서울 03:30
+OnCalendar=*-*-* 03:30:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+#!/bin/sh
+# 관리 CLI(PLAN 10)를 서버와 같은 사용자·환경 변수로 실행한다.
+# 예) sudo teachercall pair-code kiosk 교무실A
+# 가져올 CSV는 /var/lib/teachercall/import/ 에 두면 서버 사용자가 읽을 수 있다.
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+exec systemd-run --quiet --pipe --wait --collect \
+	-p User=teachercall -p Group=teachercall \
+	-p EnvironmentFile=/etc/teachercall/env \
+	-p WorkingDirectory=/opt/teachercall/src/server \
+	-p UMask=0077 \
+	-E PYTHONDONTWRITEBYTECODE=1 \
+	/opt/teachercall/venv/bin/python -m app.cli "$@"
