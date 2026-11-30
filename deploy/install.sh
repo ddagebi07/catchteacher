@@ -6,6 +6,7 @@
 #     | sudo bash -s -- callt.gcflarchive.co.kr
 #
 # 다시 실행하면 최신 코드로 업데이트한다(설정 파일 /etc/teachercall/env와 DB는 그대로 둔다).
+# 설치 뒤에는 teachercall-update.timer가 10분마다 TC_AUTO_UPDATE_REF(기본 main)의 새 커밋을 자동으로 설치한다.
 # 다른 브랜치·태그: sudo TC_REF=브랜치이름 bash install.sh 도메인
 # AWS 자원은 만들거나 바꾸지 않는다.
 set -euo pipefail
@@ -69,13 +70,12 @@ install -d -m 700 -o "$APP_USER" -g "$APP_USER" "$STATE" "$STATE/backups" "$STAT
 install -d -m 700 -o root -g root "$ETC"
 
 say "4/9 코드 받기 ($REF)"
-if [ -d "$SRC/.git" ]; then
-	git -C "$SRC" fetch --depth 1 origin "$REF"
-	git -C "$SRC" -c advice.detachedHead=false checkout -f FETCH_HEAD
-	git -C "$SRC" clean -fdq -e web/node_modules
-else
-	git clone --depth 1 --branch "$REF" "$REPO" "$SRC"
-fi
+# 자동 업데이트가 커밋 앞뒤를 비교하므로 전체 기록을 받는다(REF는 브랜치·태그·커밋 모두 됨).
+[ -d "$SRC/.git" ] || git clone -q --no-checkout "$REPO" "$SRC"
+[ -f "$SRC/.git/shallow" ] && git -C "$SRC" fetch -q --unshallow origin
+git -C "$SRC" fetch -q origin "$REF"
+git -C "$SRC" -c advice.detachedHead=false checkout -q -f FETCH_HEAD
+git -C "$SRC" clean -fdq -e web/node_modules
 echo "커밋: $(git -C "$SRC" log -1 --format='%h %s')"
 
 say "5/9 Node.js $NODE_VERSION (웹 빌드용)"
@@ -126,12 +126,18 @@ else
 	cur="$(sed -n 's/^TC_DOMAIN=//p' "$ETC/env")"
 	[ "$cur" = "$DOMAIN" ] || echo "주의: $ETC/env의 TC_DOMAIN($cur)이 $DOMAIN과 다릅니다. 직접 확인하세요."
 fi
+# 자동 업데이트 설정이 없는 예전 설정 파일에는 기본값을 붙인다(main에 합쳐진 변경만 반영).
+grep -q '^TC_AUTO_UPDATE=' "$ETC/env" || printf '\n# 자동 업데이트(10분마다): 이 브랜치에 새 커밋이 있으면 설치\nTC_AUTO_UPDATE=true\n' >> "$ETC/env"
+grep -q '^TC_AUTO_UPDATE_REF=' "$ETC/env" || echo 'TC_AUTO_UPDATE_REF=main' >> "$ETC/env"
 chown root:root "$ETC/env"
 chmod 600 "$ETC/env"
 
 install -m 644 "$SRC/deploy/teachercall.service" /etc/systemd/system/teachercall.service
 install -m 644 "$SRC/deploy/teachercall-backup.service" /etc/systemd/system/teachercall-backup.service
 install -m 644 "$SRC/deploy/teachercall-backup.timer" /etc/systemd/system/teachercall-backup.timer
+install -m 644 "$SRC/deploy/teachercall-update.service" /etc/systemd/system/teachercall-update.service
+install -m 644 "$SRC/deploy/teachercall-update.timer" /etc/systemd/system/teachercall-update.timer
+install -m 755 "$SRC/deploy/auto-update.sh" /usr/local/sbin/teachercall-update
 install -m 755 "$SRC/deploy/teachercall-cli" /usr/local/bin/teachercall
 sed "s|__DOMAIN__|$DOMAIN|" "$SRC/deploy/Caddyfile" > /etc/caddy/Caddyfile.new
 caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 2>&1 \
@@ -139,9 +145,9 @@ caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 
 mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 
 systemctl daemon-reload
-systemctl enable --quiet teachercall teachercall-backup.timer caddy
+systemctl enable --quiet teachercall teachercall-backup.timer teachercall-update.timer caddy
 systemctl restart teachercall
-systemctl start teachercall-backup.timer
+systemctl start teachercall-backup.timer teachercall-update.timer
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 say "9/9 확인"

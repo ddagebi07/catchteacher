@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 - 메모리 1GB라서 2GB 스왑 파일
 - 웹 빌드용 Node.js(체크섬 확인)
 - 코드 `/opt/teachercall/src`, 웹 `/opt/teachercall/web`, DB `/var/lib/teachercall`, 설정 `/etc/teachercall/env`(권한 600)
-- 서비스: `teachercall`(127.0.0.1:8000, 워커 1개, 전용 사용자), `caddy`(HTTPS, 인증서 자동), `teachercall-backup.timer`(매일 03:30)
+- 서비스: `teachercall`(127.0.0.1:8000, 워커 1개, 전용 사용자), `caddy`(HTTPS, 인증서 자동), `teachercall-backup.timer`(매일 03:30), `teachercall-update.timer`(10분마다 자동 업데이트)
 
 ## 설치 뒤
 
@@ -66,6 +66,22 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음). 같은 화면에서 특정 선생님에게 관리자 권한을 주면, 그 선생님의 교사 화면에 '관리' 버튼이 생긴다.
 
 4. 시간표. 관리자 화면 `/admin/schedule`에서 교시(periods), 선생님 시간표(timetable), 학사일정(calendar) CSV를 올린다. 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
+
+## 자동 업데이트
+
+설치하면 `teachercall-update.timer`가 10분마다 GitHub의 `main`을 확인한다. 새 커밋이 있으면 스스로 업데이트한다. 그래서 **PR을 main에 합치면 10~25분 안에 서버에 반영된다**(웹 빌드 포함).
+
+- 지금 설치된 커밋보다 앞선 커밋만 반영한다. 아직 합치지 않은 작업 브랜치를 설치해 둔 상태라면, 그 브랜치가 main에 합쳐질 때까지 기다린다.
+- 업데이트 전에 DB를 백업한다. 설치가 실패하면 그 백업으로 DB를 되돌리고 이전 버전을 다시 설치한다. 실패한 커밋은 다시 시도하지 않고 다음 커밋을 기다린다.
+- 업데이트하는 순간 서버가 몇 초 다시 켜진다. 화면은 저절로 다시 연결된다.
+
+| 할 일 | 명령 |
+| --- | --- |
+| 기록 보기 | `sudo journalctl -u teachercall-update -n 50` |
+| 다음 확인 시각 | `systemctl list-timers teachercall-update.timer` |
+| 지금 바로 확인 | `sudo systemctl start teachercall-update` |
+| 끄기 | `/etc/teachercall/env`에서 `TC_AUTO_UPDATE=false` |
+| 다른 브랜치 따르기 | `/etc/teachercall/env`에서 `TC_AUTO_UPDATE_REF=브랜치이름` |
 
 ## 서버 음성(AWS Polly) 켜기
 
@@ -116,5 +132,6 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 | `teachercall.service` | 서버. 워커 1개, 전용 사용자, systemd 보안 옵션 |
 | `teachercall-backup.service`, `.timer`, `backup.sh` | 매일 백업, 14일 보관, 선택적 S3 |
 | `restore.sh` | 백업 복원(기존 DB는 옆에 남김) |
+| `teachercall-update.service`, `.timer`, `auto-update.sh` | 10분마다 자동 업데이트(`/usr/local/sbin/teachercall-update`), 실패하면 되돌림 |
 | `teachercall-cli` | `/usr/local/bin/teachercall`. 관리 CLI를 서버와 같은 사용자·설정으로 실행 |
 | `env.example` | 설정 파일 원본 |

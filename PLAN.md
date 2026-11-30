@@ -501,6 +501,7 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 - 경로: 코드 `/opt/teachercall`, DB `/var/lib/teachercall`, 비밀값 `/etc/teachercall/env`(권한 600).
 - 서버는 `127.0.0.1:8000`, 전용 사용자, systemd 보안 옵션(`NoNewPrivileges`, `ProtectSystem=strict`, `ReadWritePaths`).
 - Caddy: `/api/*`는 프록시(`/api/stream`은 `flush_interval -1`), 나머지는 웹 정적 파일과 SPA fallback.
+- 자동 업데이트(2026-12-01 사용자 지시): `teachercall-update.timer`가 10분마다 `TC_AUTO_UPDATE_REF`(기본 `main`)를 확인해, 설치된 커밋보다 앞선 커밋이면 DB를 백업하고 그 커밋의 `install.sh`로 설치한다. 뒤에 있거나 갈라진 커밋은 설치하지 않는다. 실패하면 백업으로 DB를 되돌리고 이전 커밋을 다시 설치하며, 실패한 커밋은 다시 시도하지 않는다. `main`을 따르므로 PR을 합치는 것이 곧 배포 승인이다.
 - 웹은 개발 PC에서 빌드해 결과물만 올린다(1GB 메모리).
 - 필수 비밀값(VAPID 개인키 등)이 없으면 서버가 시작에 실패해야 한다. 코드에 기본 비밀값을 두지 않는다.
 - 백업: 매일 `sqlite3 .backup`, 14일 보관. 같은 디스크 밖(S3 또는 스냅샷)에도 보관. 복원을 한 번 시험한다.

@@ -1,0 +1,13 @@
+# 자동 업데이트(사용자 지시 2026-12-01). teachercall-update.timer가 실행한다. 지금 바로: sudo systemctl start teachercall-update
+[Unit]
+Description=Teacher call auto update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/teachercall/env
+ExecStart=/usr/local/sbin/teachercall-update
+# 웹 빌드를 포함하면 10~15분 걸린다
+TimeoutStartSec=45min
+Nice=10
