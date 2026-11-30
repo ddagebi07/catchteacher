@@ -25,6 +25,12 @@ from app.models import Device
 from app.security import hash_secret
 
 COOKIE_NAME = "__Host-device"
+DEV_COOKIE_NAME = "tc_device"  # DEV_INSECURE_HTTP 전용(HTTP에서는 __Host- 쿠키를 쓸 수 없다)
+
+
+def cookie_name(settings: Settings | None = None) -> str:
+    s = settings or get_settings()
+    return DEV_COOKIE_NAME if s.DEV_INSECURE_HTTP else COOKIE_NAME
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 LAST_SEEN_UPDATE_S = 60
 
@@ -79,14 +85,14 @@ def reject_foreign_origin(request: Request, settings: Settings) -> None:
         raise ApiError(403, "bad_origin", "허용되지 않은 출처의 요청입니다.")
 
 
-def _token_from_request(request: Request) -> tuple[str, Literal["cookie", "bearer"]] | None:
+def _token_from_request(request: Request, settings: Settings) -> tuple[str, Literal["cookie", "bearer"]] | None:
     authz = request.headers.get("authorization")
     if authz:
         scheme, _, value = authz.partition(" ")
         if scheme.lower() == "bearer" and value.strip():
             return value.strip(), "bearer"
         return None
-    cookie = request.cookies.get(COOKIE_NAME)
+    cookie = request.cookies.get(cookie_name(settings))
     if cookie:
         return cookie, "cookie"
     return None
@@ -107,7 +113,7 @@ def optional_auth(
     db: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> Auth | None:
-    found = _token_from_request(request)
+    found = _token_from_request(request, settings)
     if found is None:
         return None
     token, via = found
@@ -138,19 +144,21 @@ def require(*kinds: str) -> Callable[..., Auth]:
 
 def set_device_cookie(response: Response, token: str, max_age: int | None) -> None:
     """max_age=None이면 세션 쿠키(공용 컴퓨터)."""
+    s = get_settings()
     response.set_cookie(
-        COOKIE_NAME,
+        cookie_name(s),
         token,
         max_age=max_age,
         path="/",
-        secure=True,
+        secure=not s.DEV_INSECURE_HTTP,
         httponly=True,
         samesite="lax",
     )
 
 
 def clear_device_cookie(response: Response) -> None:
-    response.delete_cookie(COOKIE_NAME, path="/", secure=True, httponly=True, samesite="lax")
+    s = get_settings()
+    response.delete_cookie(cookie_name(s), path="/", secure=not s.DEV_INSECURE_HTTP, httponly=True, samesite="lax")
 
 
 def not_implemented(milestone: str) -> ApiError:

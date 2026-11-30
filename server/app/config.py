@@ -29,6 +29,13 @@ class Settings(BaseSettings):
         default_factory=list,
         description="교사 앱(Capacitor)의 origin. CORS와 Origin 검사에서 허용한다.",
     )
+    WEB_DIST: Path | None = Field(
+        default=None, description="빌드한 웹(web/dist) 경로. 주면 서버가 웹 화면도 제공한다(Caddy 없이 시험할 때)."
+    )
+    DEV_INSECURE_HTTP: bool = Field(
+        default=False,
+        description="개발·학교망 시험 전용. HTTP로 접속하고 쿠키에 Secure를 붙이지 않는다. 운영에서 켜지 않는다.",
+    )
     TRUSTED_PROXIES: list[str] = Field(
         default_factory=lambda: ["127.0.0.1", "::1"],
         description="X-Forwarded-For를 믿을 프록시(Caddy) 주소",
@@ -92,13 +99,13 @@ class Settings(BaseSettings):
     @classmethod
     def _domain(cls, v: str) -> str:
         v = v.strip()
-        if not v or "/" in v or ":" in v.replace("localhost:", ""):
-            raise ValueError("도메인 이름만 적습니다(예: call.example.kr)")
+        if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d{1,5})?", v):
+            raise ValueError("도메인 이름(과 필요하면 :포트)만 적습니다(예: call.example.kr)")
         return v
 
     @property
     def site_origin(self) -> str:
-        return f"https://{self.DOMAIN}"
+        return f"{'http' if self.DEV_INSECURE_HTTP else 'https'}://{self.DOMAIN}"
 
     @property
     def database_url(self) -> str:

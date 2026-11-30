@@ -89,4 +89,32 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)
+    if settings.DEV_INSECURE_HTTP:
+        log.warning("DEV_INSECURE_HTTP가 켜져 있습니다. 개발·시험 전용이며 운영에서 쓰지 않습니다.")
+    if settings.WEB_DIST:
+        _mount_web(app, settings.WEB_DIST)
     return app
+
+
+def _mount_web(app: FastAPI, dist) -> None:  # noqa: ANN001
+    """빌드한 웹을 제공한다. /api 밖의 경로는 SPA라 index.html로 돌린다(운영에서는 Caddy가 맡는다)."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    from fastapi.staticfiles import StaticFiles
+
+    dist = Path(dist).resolve()
+    index = dist / "index.html"
+    if (dist / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            from fastapi import HTTPException
+
+            raise HTTPException(404)
+        f = (dist / path).resolve()
+        if path and f.is_file() and dist in f.parents:
+            return FileResponse(f)
+        return FileResponse(index)
