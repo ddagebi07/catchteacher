@@ -1,0 +1,92 @@
+/* PLAN 6.0 디자인 토큰(GCFL Archive 앱 기준). 화면 코드에서는 이 변수만 쓴다. */
+:root {
+  --primary: #3182f6;
+  --primary-text: #2272eb;
+  --primary-tint: #e8f3ff;
+  --bg: #f2f4f6;
+  --surface: #ffffff;
+  --surface-raised: #f2f4f6;
+  --border: #e5e8eb;
+  --border-strong: #d1d6db;
+  --text-strong: #191f28;
+  --text: #333d4b;
+  --text-secondary: #6b7684;
+  --danger: #d22030;
+  --danger-tint: #ffeeee;
+  --success-bg: #f0faf6;
+  --success-fg: #027648;
+  --warning-bg: #fff9e7;
+  --warning-fg: #a66300;
+  --neutral-bg: #f2f4f6;
+  --neutral-fg: #4e5968;
+  --on-primary: #ffffff;
+
+  --radius-card: 20px;
+  --radius-button: 14px;
+  --radius-input: 12px;
+  --radius-tile: 16px;
+  --radius-pill: 999px;
+
+  --space-card: 16px;
+  --gap-card: 12px;
+  --gutter: 20px;
+  --touch-min: 48px;
+  --touch-main: 52px;
+  --row-min: 56px;
+  --content-max: 760px;
+
+  --font: "Pretendard GOV Variable", "Pretendard GOV", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --overlay: rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --primary: #3485fa;
+    --primary-text: #449bff;
+    --primary-tint: #202c4d;
+    --bg: #17171c;
+    --surface: #202027;
+    --surface-raised: #2c2c35;
+    --border: #2c2c35;
+    --border-strong: #3c3c47;
+    --text-strong: #ffffff;
+    --text: #e4e4e5;
+    --text-secondary: #9e9ea4;
+    --danger: #f04251;
+    --danger-tint: #3c2020;
+    --success-bg: #153729;
+    --success-fg: #16bb76;
+    --warning-bg: #3d2d1a;
+    --warning-fg: #ffb134;
+    --neutral-bg: #2c2c35;
+    --neutral-fg: #c3c3c6;
+    --overlay: rgba(0, 0, 0, 0.6);
+  }
+}
+:root[data-theme="dark"] {
+  --primary: #3485fa;
+  --primary-text: #449bff;
+  --primary-tint: #202c4d;
+  --bg: #17171c;
+  --surface: #202027;
+  --surface-raised: #2c2c35;
+  --border: #2c2c35;
+  --border-strong: #3c3c47;
+  --text-strong: #ffffff;
+  --text: #e4e4e5;
+  --text-secondary: #9e9ea4;
+  --danger: #f04251;
+  --danger-tint: #3c2020;
+  --success-bg: #153729;
+  --success-fg: #16bb76;
+  --warning-bg: #3d2d1a;
+  --warning-fg: #ffb134;
+  --neutral-bg: #2c2c35;
+  --neutral-fg: #c3c3c6;
+  --overlay: rgba(0, 0, 0, 0.6);
+}

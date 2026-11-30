@@ -20,7 +20,7 @@
 | 폴더 | 내용 | 단계 |
 | --- | --- | --- |
 | `server/` | FastAPI 서버, SQLite, 관리 CLI | M1–M3, M8 |
-| `web/` | 학생·교사·복도 화면(Vite + React + TS) | M4 |
+| `web/` | 복도·교사·`/board`·`/admin` 화면(Vite + React + TS). 실행법은 [`docs/API.md`](docs/API.md) | 최소 구성 동작, 학생 화면은 M4 |
 | `agent-windows/` | 교사 노트북 트레이 앱 | M0(`m0/`), M5 |
 | `monitor-pi/` | 교무실 모니터(Raspberry Pi Zero 2 W) | M0(`m0/`), M6 |
 | `kiosk-android/` | 복도 단말기 WebView 앱(Toss Front 2) | M0(`m0/`), M6 |

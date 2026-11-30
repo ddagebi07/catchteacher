@@ -1,0 +1,60 @@
+import { useEffect, useState, type ReactNode } from "react";
+import type { ConnState } from "../api/live";
+import type { TeacherStatus } from "../api/types";
+
+/** 상태는 색과 글자를 함께 쓴다(PLAN 6). */
+export function statusView(t: Pick<TeacherStatus, "status" | "call_mode" | "unresponsive">): {
+  text: string;
+  tone: "success" | "primary" | "neutral" | "danger" | "warning";
+} {
+  if (t.status === "IN_CLASS") return { text: "수업 중", tone: "primary" };
+  if (t.status === "AWAY") return { text: "부재", tone: "neutral" };
+  if (t.call_mode === "DND") return { text: "재실 · 호출불가", tone: "danger" };
+  if (t.unresponsive) return { text: "재실 · 응답 어려움", tone: "warning" };
+  return { text: "재실", tone: "success" };
+}
+
+export function StatusBadge({ t }: { t: Pick<TeacherStatus, "status" | "call_mode" | "unresponsive"> }) {
+  const v = statusView(t);
+  return <span className={`badge ${v.tone}`}>{v.text}</span>;
+}
+
+export function ConnBanner({ conn }: { conn: ConnState }) {
+  if (conn === "live" || conn === "connecting") return null;
+  if (conn === "polling") return <div className="banner warning">실시간 연결이 끊겨 10초마다 새로 고치는 중입니다</div>;
+  return <div className="banner danger" role="alert">연결 끊김 · 화면의 정보가 최신이 아닐 수 있습니다</div>;
+}
+
+export function Sheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function useClock(intervalMs = 1000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), intervalMs);
+    return () => window.clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+export function elapsed(fromIso: string, now: Date) {
+  const s = Math.max(0, Math.floor((now.getTime() - new Date(fromIso).getTime()) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function hhmm(iso: string) {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}

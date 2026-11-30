@@ -54,6 +54,7 @@ flowchart LR
 | `teacher_phone` | 트레이 "휴대폰 등록" (10분, M5) | web → teacher_web, app → teacher_app |
 | `kiosk` / `board` | `cli pair-code kiosk|board "교무실"` | web → kiosk / board |
 | `office_monitor` | `cli pair-code monitor "교무실"` | device → office_monitor |
+| `admin` | `cli pair-code admin` | web → admin (자리 배치 편집) |
 
 ## 경로와 구현 상태
 
@@ -67,17 +68,20 @@ flowchart LR
 | `POST /api/devices/pair` | 미인증 | ✅ |
 | `GET /api/me` | 모든 기기 | ✅ |
 | `GET /api/offices` | 모든 기기 | ✅ |
-| `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ (재실 판정 전이라 모두 "부재") |
-| `POST /api/calls` | student, kiosk | ⏳ (M3) |
-| `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ⏳ (M3) |
-| `POST /api/calls/{id}/cancel` | 만든 기기 | ⏳ (M3) |
-| `POST /api/calls/{id}/respond` | 해당 교사 | ⏳ (M3) |
-| `GET /api/teacher/calls` | teacher | ⏳ (M3) |
+| `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ (재실은 교사 수동 전환만) |
+| `GET /api/offices/{id}/layout` | 모든 기기 | ✅ 자리 배치 |
+| `GET /api/admin/teachers` | admin | ✅ |
+| `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트 |
+| `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |
+| `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |
+| `POST /api/calls/{id}/cancel` | 만든 기기 | ✅ |
+| `POST /api/calls/{id}/respond` | 해당 교사 | ✅ now / later / decline |
+| `GET /api/teacher/calls` | teacher | ✅ 대기 + 오늘 |
 | `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |
-| `PUT /api/teacher/presence` | teacher | ⏳ (M2) |
-| `PUT /api/teacher/call-mode` | teacher | ⏳ (M2) |
+| `PUT /api/teacher/presence` | teacher | ✅ PRESENT/AWAY. AUTO는 ⏳ (M2) |
+| `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
-| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ⏳ (M2) |
+| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |
 | `POST·DELETE /api/push/fcm` | teacher_app | ⏳ (M7b) |
@@ -96,6 +100,24 @@ flowchart LR
 
 400 형식(`invalid_request`, `invalid_student_id`, `invalid_code`, `wrong_client`), 401 `unauthorized`, 403 `forbidden`·`bad_origin`·`network_not_allowed`, 404, 409 상태 충돌, 429 `rate_limited`(`retry_after`), 501 `not_implemented`.
 형식 오류 응답에는 보낸 값을 되돌려 넣지 않는다(코드·QR 원문이 섞일 수 있어서).
+
+## 최소 구성 직접 해 보기 (개발용, http)
+
+```
+cd web && npm ci && npm run build && cd ../server
+export TC_DOMAIN=127.0.0.1:8000 TC_DB_PATH=./dev.db TC_DEV_INSECURE_HTTP=1 TC_WEB_DIST=../web/dist
+uv run python -m app.cli init-db
+uv run python -m app.cli import offices ../data-templates/offices.csv
+uv run python -m app.cli import teachers ../data-templates/teachers.csv
+uv run python -m app.cli pair-code admin
+uv run python -m app.cli pair-code kiosk 교무실A
+uv run python -m app.cli pair-code board 교무실A
+uv run python -m app.cli pair-code teacher 예시교사1
+uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+브라우저에서 `/admin`, `/teacher`, `/kiosk`, `/board`를 각각 열고 코드를 넣는다. 같은 브라우저에서 여러 화면을 열려면 시크릿 창이나 다른 프로필을 쓴다(기기 쿠키가 하나라서).
+`TC_DEV_INSECURE_HTTP`는 같은 망 시험용이다. 쿠키가 Secure가 아니므로 실제 운영에는 쓰지 않는다. 다른 기기(Toss Front 2, StanbyME)로 시험하려면 `TC_DOMAIN`을 서버 PC의 `IP:8000`으로 하고 `--host 0.0.0.0`으로 띄운다.
 
 ## 다음 순서
 

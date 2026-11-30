@@ -41,7 +41,7 @@
 | `KIOSK_MANUAL_ID_ENABLED` | `true` | 학번 직접 입력 |
 
 ### 0.3 범위 밖 (만들지 않는다)
-비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI).
+비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI). 예외: 교무실 자리 배치 편집(`/admin`)만 웹으로 둔다(2026-11-30 사용자 승인).
 
 ## 1. 아키텍처
 
@@ -103,7 +103,8 @@ teacher-call/
 | offices | id, name(unique), active |
 | teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active |
 | students | student_id(PK, 학번), blocked(bool), created_at |
-| devices | id, kind(`teacher_agent`,`teacher_web`,`teacher_app`,`student_web`,`office_monitor`,`kiosk`,`board`), token_hash(unique), teacher_id?, student_id?, office_id?, label, created_at, last_seen_at, revoked_at? |
+| devices | id, kind(`teacher_agent`,`teacher_web`,`teacher_app`,`student_web`,`office_monitor`,`kiosk`,`board`,`admin`), token_hash(unique), teacher_id?, student_id?, office_id?, label, created_at, last_seen_at, revoked_at? |
+| seats | id, office_id, teacher_id?(교무실 안에서 유일), label, x, y, w, h(배치도 0~1000 단위). 교사가 없으면 출입문·창문 같은 이름표 상자 |
 | pairing_codes | code_hash(unique), kind, teacher_id?, office_id?, expires_at, used_at? |
 | agent_signals | teacher_id(PK), locked, suspended, idle_seconds, received_at |
 | presence_overrides | teacher_id(PK), status(`PRESENT`,`AWAY`), set_at, expires_at, set_by_device_id |
@@ -349,7 +350,8 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /teacher/appointments | 교사 | 승인, 거절, 시간대 관리, 자동 승인 |
 | /teacher/pair | 교사 | 휴대폰 등록, 홈 화면 추가 안내, 알림 허용 버튼 |
 | /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 가려서 표시. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
-| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨 |
+| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 호출이 없으면 자리 배치도 |
+| /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기·크기 바꾸기·교사 연결·이름표 상자, 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
 
 - 1280×800(복도 단말기)에서 스크롤 없이 주요 동작이 가능해야 한다.
 - 30명 교무실도 읽히도록 교사 목록은 격자 배치와 상태 필터를 쓴다.
@@ -515,6 +517,8 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 | M10 확장 | 나머지 교무실, StanbyME | 30명 규모 화면과 부하 확인 |
 
 호출 기능을 먼저 보여 줘야 하므로 예약(M8)은 배포 뒤에 둔다.
+
+2026-11-30 사용자 지시로 M2~M4 가운데 최소 구성을 먼저 만들었다: 교사 수동 재실·호출 받기 전환, 복도 호출(학번 키패드), `/board` 알림, `/teacher` 응답, `/admin` 자리 배치. 자동 재실 판정(시간표·트레이 신호), 단계 알림, QR은 원래 단계에서 이어 간다.
 
 ## 13. 필수 테스트
 
