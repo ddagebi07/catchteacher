@@ -71,6 +71,8 @@ flowchart LR
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ (재실은 교사 수동 전환만) |
 | `GET /api/offices/{id}/layout` | 모든 기기 | ✅ 자리 배치 |
 | `GET /api/admin/teachers` | admin | ✅ |
+| `POST /api/admin/pair-codes` | admin | ✅ `{target, teacher_id?, office_id?}` → 1회용 코드(응답 본문만, `no-store`) |
+| `GET /api/admin/devices`, `POST /api/admin/devices/{id}/revoke` | admin | ✅ 기기 목록, 폐기(자기 기기는 409) |
 | `GET /api/admin/roster` | admin | ✅ 교무실·선생님 전체(꺼진 것 포함) |
 | `POST /api/admin/offices`, `PATCH /api/admin/offices/{id}` | admin | ✅ 추가, 이름·켜기/끄기(선생님이 있으면 못 끔) |
 | `POST /api/admin/teachers`, `PATCH /api/admin/teachers/{id}` | admin | ✅ 추가, 이름·교무실·켜기/끄기. `roster.changed` 이벤트 |

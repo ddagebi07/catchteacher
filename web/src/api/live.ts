@@ -23,7 +23,11 @@ export function useLive(onEvent?: (e: LiveEvent) => void, enabled = true) {
       setSnap(await get<Snapshot>("/snapshot"));
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setAuthError(true);
+      if (e instanceof ApiError && e.status === 401) {
+        // 기기가 폐기·만료됨: 새로 고쳐 등록 코드 화면(DeviceGate)으로 돌아간다.
+        setAuthError(true);
+        window.location.reload();
+      }
       return false;
     }
   }, []);

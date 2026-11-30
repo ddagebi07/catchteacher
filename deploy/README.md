@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
    sudo teachercall import offices /var/lib/teachercall/import/offices.csv
    sudo teachercall import teachers /var/lib/teachercall/import/teachers.csv
    ```
-2. 기기 등록 코드. 코드를 각 기기의 화면에 넣는다.
+2. 기기 등록 코드. 첫 관리자 코드만 서버에서 받고, 나머지는 관리자 화면 `/admin/devices`(기기 등록)에서 만들어도 된다. 코드를 각 기기의 화면에 넣는다.
    ```
    sudo teachercall pair-code admin             # 관리자 → /admin
    sudo teachercall pair-code kiosk 교무실A      # 복도 토스프론트 → /kiosk

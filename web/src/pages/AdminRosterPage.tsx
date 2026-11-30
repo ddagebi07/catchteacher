@@ -70,7 +70,7 @@ export function AdminRosterPage() {
           ))}
           {current !== "off" && <AddTeacher officeId={current} offices={activeOffices} run={run} />}
           <p className="muted">
-            새 선생님 기기 등록 코드는 서버에서 <code>sudo teachercall pair-code teacher 이름</code>으로 받아요.
+            새 선생님 기기 등록 코드는 위 "기기 등록" 메뉴에서 만들어요.
           </p>
         </section>
       </div>
