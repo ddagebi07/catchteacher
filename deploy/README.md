@@ -67,6 +67,24 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 
 4. 시간표. 관리자 화면 `/admin/schedule`에서 교시(periods), 선생님 시간표(timetable), 학사일정(calendar) CSV를 올린다. 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
 
+## 서버 음성(AWS Polly) 켜기
+
+공용 화면 음성 안내를 AWS Polly 신경망 음성으로 바꾼다. 켜지 않거나 실패하면 화면의 브라우저 음성으로 읽는다.
+
+1. AWS 콘솔 → IAM → 역할 → 이 EC2에 붙은 역할(`AmazonSSMManagedInstanceCore`를 넣은 그 역할) → 권한 추가 → 인라인 정책 생성 → JSON에 아래를 넣고 이름은 `teachercall-polly`로 저장.
+   ```
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "polly:SynthesizeSpeech", "Resource": "*"}]}
+   ```
+2. Session Manager에서:
+   ```
+   sudo sed -i '/^TC_TTS_ENGINE=/d' /etc/teachercall/env
+   echo 'TC_TTS_ENGINE=polly' | sudo tee -a /etc/teachercall/env
+   sudo systemctl restart teachercall
+   ```
+3. 공용 화면을 새로 고치고 오른쪽 위 "🔊 음성 시험"을 누른다. 서버 음성이 안 되면 `sudo journalctl -u teachercall -n 50`을 본다. 리전을 바꾸려면 `TC_POLLY_REGION`.
+
+비용: 신경망 음성은 100만 글자당 약 16달러이고, 안내 한 번이 40자쯤이라 한 달 수백 번이면 몇 센트다(첫 12개월은 매달 100만 글자 무료).
+
 ## 자주 쓰는 명령
 
 | 할 일 | 명령 |

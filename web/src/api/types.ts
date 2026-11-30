@@ -73,6 +73,8 @@ export interface Snapshot {
   calls: CallInfo[];
   // board
   office?: Office | null;
+  /** 음성 안내를 만드는 곳. polly면 서버 음성, 실패하면 브라우저 음성 */
+  tts_engine?: "browser" | "polly";
   // teacher
   teacher?: TeacherStatus | null;
 }

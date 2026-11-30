@@ -16,7 +16,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_csv, admin_devices, appointments, calls, devices, layout, roster, stream, students, teachers
+from app.api import admin_csv, admin_devices, appointments, board, calls, devices, layout, roster, stream, students, teachers
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
             log.exception("DB 상태 확인 실패")
             return Health(ok=False, db=False)
 
-    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, calls, appointments, stream):
+    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, stream):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

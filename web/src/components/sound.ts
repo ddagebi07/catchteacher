@@ -104,6 +104,42 @@ export function speak(text: string): boolean {
   return true;
 }
 
+// ── 서버 음성(AWS Polly mp3): 알림음과 같은 AudioContext로 재생해 자동 재생 허용이 같이 적용된다. ──
+/** 받아서 디코딩한다. 실패하면 null(그때는 브라우저 음성으로 읽는다). */
+export async function fetchServerAudio(path: string): Promise<AudioBuffer | null> {
+  const c = getCtx();
+  if (!c) return null;
+  try {
+    const res = await fetch(`/api${path}`, { credentials: "same-origin" });
+    if (!res.ok) return null;
+    return await c.decodeAudioData(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/** 재생을 시작하면 true. */
+export function playBuffer(buf: AudioBuffer | null): boolean {
+  const c = getCtx();
+  if (!c || !buf || c.state !== "running") return false;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.connect(c.destination);
+  src.start();
+  return true;
+}
+
+/** 서버 음성을 쓸 수 있으면 그것으로, 아니면 브라우저 음성으로 한 번 읽는다. delayMs 뒤(알림음 다음)에 시작. */
+export function announce(text: string, serverPath: string | null, delayMs = 900): void {
+  const audio = serverPath ? fetchServerAudio(serverPath) : Promise.resolve(null);
+  const startAt = Date.now() + delayMs;
+  audio.then((buf) => {
+    window.setTimeout(() => {
+      if (!playBuffer(buf)) speak(text);
+    }, Math.max(0, startAt - Date.now()));
+  });
+}
+
 const DIGIT_KO = ["공", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
 
 /**

@@ -89,6 +89,7 @@ flowchart LR
 | `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
 | `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
+| `GET /api/board/tts/calls/{id}`, `GET /api/board/tts/test` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |
 | `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 공용 화면에는 음성 안내 시점에 `call.announce` |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |

@@ -5,6 +5,7 @@ description = "교사 호출 시스템 서버"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "boto3>=1.40",
     "fastapi>=0.165.0",
     "pydantic-settings>=2.16.3",
     "sqlalchemy>=2",

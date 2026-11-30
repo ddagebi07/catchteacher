@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import clock
 from app.api.auth import Auth, require
+from app.config import get_settings
 from app.db import get_session, session_scope
 from app.models import Call, Device, Office, Seat, Teacher
 from app.services import calls as call_service
@@ -53,6 +54,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         ).all()
         by_id = {t.id: t for t in mine}
         snap["office"] = {"id": office.id, "name": office.name} if office else None
+        snap["tts_engine"] = get_settings().TTS_ENGINE
         snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id)) for t in mine]
         snap["calls"] = [call_service.to_dict(c, by_id[c.teacher_id]) for c in pending if c.teacher_id in ids]
         snap["layouts"] = _layouts(db, [dev.office_id]) if dev.office_id else {}
