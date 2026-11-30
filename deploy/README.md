@@ -63,6 +63,8 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
    ```
 3. `/admin`에서 자리 배치를 저장한다.
 
+명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음).
+
 ## 자주 쓰는 명령
 
 | 할 일 | 명령 |

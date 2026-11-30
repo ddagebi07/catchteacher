@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, put } from "../api/client";
 import type { DeskSize, Office, Rot, Seat } from "../api/types";
+import { AdminNav } from "../components/AdminNav";
+import { tName } from "../components/common";
 import "../components/seatmap.css";
 import "./admin.css";
 
@@ -61,7 +63,7 @@ export function AdminLayoutPage() {
   const officeTeachers = teachers.filter((t) => t.office_id === officeId);
   const placed = new Set(seats.map((s) => s.teacher_id).filter((x): x is number => x != null));
   const unplaced = officeTeachers.filter((t) => !placed.has(t.id));
-  const nameOf = (id: number | null) => teachers.find((t) => t.id === id)?.name ?? "";
+  const nameOf = (id: number | null) => tName(teachers.find((t) => t.id === id)?.name);
 
   const update = (idx: number, patch: Partial<Seat>) =>
     setSeats((ss) => ss.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
@@ -167,6 +169,7 @@ export function AdminLayoutPage() {
   const s = sel != null ? seats[sel] : null;
   return (
     <main className="page wide admin">
+      <AdminNav />
       <div className="topbar">
         <h1>교무실 자리 배치</h1>
         <div className="row">
@@ -216,7 +219,7 @@ export function AdminLayoutPage() {
             {unplaced.length === 0 && <p className="muted">모두 배치했어요.</p>}
             <div className="row">
               {unplaced.map((t) => (
-                <button key={t.id} className="btn" onClick={() => add(t.id)}>+ {t.name}</button>
+                <button key={t.id} className="btn" onClick={() => add(t.id)}>+ {tName(t.name)}</button>
               ))}
             </div>
             <button className="btn" onClick={() => add(null, "출입문")}>+ 이름표 상자(출입문, 창문 등)</button>
@@ -235,7 +238,7 @@ export function AdminLayoutPage() {
                   <option value="">(선생님 없음 · 이름표만)</option>
                   {officeTeachers
                     .filter((t) => t.id === s.teacher_id || !placed.has(t.id))
-                    .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    .map((t) => <option key={t.id} value={t.id}>{tName(t.name)}</option>)}
                 </select>
               </label>
               {s.teacher_id == null && (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, StatusBadge, elapsed, noteText, statusView, useClock } from "../components/common";
+import { ConnBanner, Sheet, StatusBadge, elapsed, noteText, statusView, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
@@ -131,7 +131,7 @@ function KioskSheet({
     <>
       <div className="row kiosk-sheet-head">
         <span className="chip-icon">{t.name.slice(0, 1)}</span>
-        <h2>{t.name} 선생님</h2>
+        <h2>{tName(t.name)}</h2>
         <StatusBadge t={t} />
       </div>
       {t.note && <div className="kiosk-note" aria-label="선생님 메시지">💬 {noteText(t)}</div>}

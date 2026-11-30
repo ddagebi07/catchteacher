@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, get, patch, post } from "../api/client";
+import { AdminNav } from "../components/AdminNav";
+import { tName } from "../components/common";
+import "./admin.css";
+
+// 교무실·선생님 명단 관리(사용자 지시 2026-12-01). 지우지 않고 끄기만 한다(지난 기록 보존).
+interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number }
+interface TeacherRow { id: number; name: string; office_id: number; active: boolean }
+interface Roster { offices: OfficeRow[]; teachers: TeacherRow[] }
+type Msg = { tone: "danger" | "success"; text: string } | null;
+
+export function AdminRosterPage() {
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [filter, setFilter] = useState<number | "off" | null>(null);
+
+  const load = useCallback(async () => setRoster(await get<Roster>("/admin/roster")), []);
+  useEffect(() => {
+    load().catch(() => setMsg({ tone: "danger", text: "명단을 불러오지 못했습니다." }));
+  }, [load]);
+
+  /** 서버가 바뀐 명단 전체를 돌려준다. 실패하면 이유를 보여 준다. */
+  const run = async (fn: () => Promise<Roster>, ok: string) => {
+    setMsg(null);
+    try {
+      setRoster(await fn());
+      setMsg({ tone: "success", text: ok });
+      return true;
+    } catch (e) {
+      setMsg({ tone: "danger", text: e instanceof ApiError ? e.message : "처리하지 못했습니다." });
+      return false;
+    }
+  };
+
+  if (!roster) return <main className="page wide admin"><AdminNav /><p className="muted">불러오는 중…</p></main>;
+  const activeOffices = roster.offices.filter((o) => o.active);
+  const current = filter ?? activeOffices[0]?.id ?? "off";
+  const shown = roster.teachers.filter((t) => (current === "off" ? !t.active : t.active && t.office_id === current));
+
+  return (
+    <main className="page wide admin">
+      <AdminNav />
+      <div className="topbar"><h1>교무실·선생님 명단</h1></div>
+      {msg && <div className={`banner ${msg.tone}`} role="status">{msg.text}</div>}
+
+      <div className="roster-body">
+        <section className="card stack" aria-label="교무실">
+          <h2>교무실</h2>
+          {roster.offices.map((o) => (
+            <OfficeItem key={`${o.id}-${o.name}-${o.active}`} o={o} run={run} />
+          ))}
+          <AddOffice run={run} />
+        </section>
+
+        <section className="card stack" aria-label="선생님">
+          <h2>선생님</h2>
+          <p className="muted">화면에는 이름 뒤에 T가 붙어 보여요. 이름은 T 없이 적으세요.</p>
+          <div className="tabs" role="tablist">
+            {activeOffices.map((o) => (
+              <button key={o.id} role="tab" aria-selected={current === o.id} onClick={() => setFilter(o.id)}>
+                {o.name} {o.teacher_count}
+              </button>
+            ))}
+            <button role="tab" aria-selected={current === "off"} onClick={() => setFilter("off")}>꺼진 선생님</button>
+          </div>
+          {shown.length === 0 && <p className="muted">선생님이 없어요.</p>}
+          {shown.map((t) => (
+            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}`} t={t} offices={activeOffices} run={run} />
+          ))}
+          {current !== "off" && <AddTeacher officeId={current} offices={activeOffices} run={run} />}
+          <p className="muted">
+            새 선생님 기기 등록 코드는 서버에서 <code>sudo teachercall pair-code teacher 이름</code>으로 받아요.
+          </p>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+type Run = (fn: () => Promise<Roster>, ok: string) => Promise<boolean>;
+
+function OfficeItem({ o, run }: { o: OfficeRow; run: Run }) {
+  const [name, setName] = useState(o.name);
+  const changed = name.trim() !== o.name && name.trim() !== "";
+  return (
+    <div className={`roster-row${o.active ? "" : " off"}`}>
+      <input className="input" maxLength={50} value={name} aria-label="교무실 이름" onChange={(e) => setName(e.target.value)} />
+      <span className="muted">{o.active ? `${o.teacher_count}명` : "꺼짐"}</span>
+      <button className="btn" disabled={!changed}
+        onClick={() => run(() => patch(`/admin/offices/${o.id}`, { name: name.trim() }), "교무실 이름을 바꿨어요.")}>저장</button>
+      <button className={`btn${o.active ? " danger" : ""}`}
+        onClick={() => run(() => patch(`/admin/offices/${o.id}`, { active: !o.active }), o.active ? "교무실을 껐어요." : "교무실을 켰어요.")}>
+        {o.active ? "끄기" : "켜기"}
+      </button>
+    </div>
+  );
+}
+
+function AddOffice({ run }: { run: Run }) {
+  const [name, setName] = useState("");
+  return (
+    <form className="roster-row" onSubmit={async (e) => {
+      e.preventDefault();
+      if (await run(() => post("/admin/offices", { name: name.trim() }), `${name.trim()}을(를) 추가했어요.`)) setName("");
+    }}>
+      <input className="input" maxLength={50} value={name} placeholder="새 교무실 이름" aria-label="새 교무실 이름" onChange={(e) => setName(e.target.value)} />
+      <button className="btn primary" disabled={!name.trim()}>교무실 추가</button>
+    </form>
+  );
+}
+
+function TeacherItem({ t, offices, run }: { t: TeacherRow; offices: OfficeRow[]; run: Run }) {
+  const [name, setName] = useState(t.name);
+  const [office, setOffice] = useState(t.office_id);
+  const changed = (name.trim() !== t.name && name.trim() !== "") || office !== t.office_id;
+  return (
+    <div className={`roster-row${t.active ? "" : " off"}`}>
+      <input className="input" maxLength={50} value={name} aria-label="선생님 이름" onChange={(e) => setName(e.target.value)} />
+      <span className="muted">{tName(name.trim())}</span>
+      {t.active && (
+        <select className="input" value={office} aria-label="교무실" onChange={(e) => setOffice(Number(e.target.value))}>
+          {offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+      )}
+      <button className="btn" disabled={!changed}
+        onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { name: name.trim(), office_id: office }), "저장했어요.")}>저장</button>
+      <button className={`btn${t.active ? " danger" : ""}`}
+        onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { active: !t.active }),
+          t.active ? `${tName(t.name)}을(를) 껐어요. 자리 배치에서도 빠졌어요.` : `${tName(t.name)}을(를) 켰어요. 자리 배치에 다시 넣어 주세요.`)}>
+        {t.active ? "끄기" : "켜기"}
+      </button>
+    </div>
+  );
+}
+
+function AddTeacher({ officeId, offices, run }: { officeId: number; offices: OfficeRow[]; run: Run }) {
+  const [name, setName] = useState("");
+  const [office, setOffice] = useState(officeId);
+  useEffect(() => setOffice(officeId), [officeId]);
+  return (
+    <form className="roster-row" onSubmit={async (e) => {
+      e.preventDefault();
+      if (await run(() => post("/admin/teachers", { name: name.trim(), office_id: office }), `${tName(name.trim())}을(를) 추가했어요.`)) setName("");
+    }}>
+      <input className="input" maxLength={50} value={name} placeholder="새 선생님 이름(T 없이)" aria-label="새 선생님 이름" onChange={(e) => setName(e.target.value)} />
+      <select className="input" value={office} aria-label="새 선생님 교무실" onChange={(e) => setOffice(Number(e.target.value))}>
+        {offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
+      <button className="btn primary" disabled={!name.trim()}>선생님 추가</button>
+    </form>
+  );
+}

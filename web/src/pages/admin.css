@@ -19,3 +19,16 @@
   background: var(--primary); border-radius: 6px 0 var(--radius-tile) 0;
 }
 .admin-side select.input { width: 100%; }
+.admin-nav { display: flex; gap: 8px; margin-bottom: var(--gap-card); }
+.admin-nav a {
+  padding: 8px 16px; border-radius: 999px; background: var(--surface); color: var(--text-secondary);
+  font-weight: 700; text-decoration: none;
+}
+.admin-nav a.active { background: var(--text-strong); color: var(--surface); }
+.roster-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.roster-row:last-child { border-bottom: none; }
+.roster-row .input { flex: 1 1 160px; min-width: 0; }
+.roster-row select.input { flex: 0 1 160px; }
+.roster-row.off { opacity: 0.6; }
+.roster-body { display: grid; grid-template-columns: 1fr 1.6fr; gap: var(--gap-card); align-items: start; }
+@media (max-width: 900px) { .roster-body { grid-template-columns: 1fr; } }

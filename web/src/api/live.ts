@@ -9,7 +9,7 @@ export type LiveEvent = { type: string; data: any };
 export type ConnState = "connecting" | "live" | "polling" | "offline";
 
 const BACKOFF = [1, 2, 4, 8, 16, 30];
-const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "appointment.changed"];
+const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "roster.changed", "appointment.changed"];
 
 export function useLive(onEvent?: (e: LiveEvent) => void, enabled = true) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
