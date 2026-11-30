@@ -1,0 +1,26 @@
+/* 복도 단말기 1280×800에서 스크롤 없이 주요 동작이 가능하게(PLAN 6.0.1). */
+.kiosk .seat-canvas { max-height: calc(100vh - 210px); aspect-ratio: 16 / 10; margin: 0 auto; }
+.kiosk-sheet-head h2 { flex: 1; font-size: var(--text-xl); }
+.kiosk-big {
+  border-radius: var(--radius-tile); padding: 28px 16px; text-align: center;
+  font-size: var(--text-2xl); font-weight: 700; background: var(--surface-raised); color: var(--text-strong);
+}
+.kiosk-big.tone-success { background: var(--success-bg); color: var(--success-fg); }
+.kiosk-big.tone-primary { background: var(--primary-tint); color: var(--primary-text); }
+.kiosk-big.tone-danger { background: var(--danger-tint); color: var(--danger); }
+.kiosk-big.tone-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+.kiosk-cats { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--gap-card); }
+.kiosk-cat { min-height: 72px; font-size: var(--text-xl); }
+.kiosk-id { display: flex; justify-content: center; gap: 10px; }
+.kiosk-id span {
+  width: 52px; height: 60px; border-radius: var(--radius-input); background: var(--surface-raised);
+  display: inline-flex; align-items: center; justify-content: center; font-size: var(--text-2xl); font-weight: 700;
+  color: var(--text-strong);
+}
+.kiosk-id span.on { background: var(--primary-tint); color: var(--primary-text); }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.keypad .btn { min-height: 60px; font-size: var(--text-xl); }
+.kiosk-note {
+  background: var(--surface-raised); color: var(--text-strong); border-radius: var(--radius-tile);
+  padding: 12px 16px; font-size: var(--text-lg); font-weight: 600;
+}

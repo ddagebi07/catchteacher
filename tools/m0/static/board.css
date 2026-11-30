@@ -1,0 +1,11 @@
+/* 교무실 표시(/board) 시험: 큰 글씨. 멀리서 읽을 수 있게 화면 폭에 비례한다. */
+body.board main { max-width: none; padding: 2vw 3vw; }
+.board-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5vw; }
+.board-clock { font-size: 6vw; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.board .badge { font-size: 1.6vw; padding: 0.5vw 1.2vw; }
+.board-alert { background: var(--primary); color: #fff; }
+.board-alert-title { font-size: 2vw; opacity: 0.9; }
+.board-alert-text { font-size: 4.5vw; font-weight: 700; }
+.board table { font-size: 1.4vw; }
+.board h2 { font-size: 1.8vw; }
+.board button.primary { font-size: 2vw; padding: 1vw 3vw; }

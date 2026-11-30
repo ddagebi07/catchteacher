@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, get, post } from "../api/client";
+import { useLive, type LiveEvent } from "../api/live";
+import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
+import { ConnBanner, Sheet, StatusBadge, elapsed, noteText, statusView, useClock } from "../components/common";
+import { SeatMap } from "../components/SeatMap";
+import "./kiosk.css";
+
+// 복도 단말기(PLAN 6.0.1 /kiosk): 현황 → 교사 선택 → 용건 → 학번 → 결과. 30초 무조작이면 처음으로.
+const IDLE_RESET_MS = 30_000;
+const RESULT_SHOW_MS = 12_000;
+
+type Step =
+  | { k: "home" }
+  | { k: "unavailable"; t: TeacherStatus }
+  | { k: "category"; t: TeacherStatus }
+  | { k: "id"; t: TeacherStatus; category: CallCategory }
+  | { k: "waiting"; t: TeacherStatus; call: CallInfo }
+  | { k: "result"; t: TeacherStatus; call: CallInfo };
+
+export function KioskPage() {
+  const [step, setStep] = useState<Step>({ k: "home" });
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const [officeId, setOfficeId] = useState<number | null>(null);
+
+  const onEvent = useCallback((e: LiveEvent) => {
+    const s = stepRef.current;
+    if (e.type === "call.closed" && s.k === "waiting" && e.data.id === s.call.id) {
+      setStep({ k: "result", t: s.t, call: e.data });
+    }
+  }, []);
+  const { snap, conn } = useLive(onEvent);
+
+  // 무조작 초기화(대기 중에는 결과가 올 때까지 둔다)
+  const lastTouch = useRef(Date.now());
+  useEffect(() => {
+    const touch = () => (lastTouch.current = Date.now());
+    window.addEventListener("pointerdown", touch);
+    window.addEventListener("keydown", touch);
+    const t = window.setInterval(() => {
+      const s = stepRef.current;
+      if (s.k !== "home" && s.k !== "waiting" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
+    }, 1000);
+    return () => {
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("keydown", touch);
+      window.clearInterval(t);
+    };
+  }, []);
+
+  // 결과 화면은 잠시 뒤 처음으로
+  useEffect(() => {
+    if (step.k !== "result") return;
+    const t = window.setTimeout(() => setStep({ k: "home" }), RESULT_SHOW_MS);
+    return () => window.clearTimeout(t);
+  }, [step]);
+
+  // SSE를 놓쳐도 결과를 받도록 대기 중에는 3초마다 확인
+  useEffect(() => {
+    if (step.k !== "waiting") return;
+    const t = window.setInterval(async () => {
+      try {
+        const c = await get<CallInfo>(`/calls/${step.call.id}`);
+        if (c.status !== "PENDING") setStep({ k: "result", t: step.t, call: c });
+      } catch {
+        /* 연결 끊김은 배너로 보인다 */
+      }
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [step]);
+
+  if (!snap) return <main className="page muted">불러오는 중…</main>;
+  const offices = snap.offices ?? [];
+  const current = officeId ?? snap.home_office_id ?? offices[0]?.id ?? null;
+  const teachers = (snap.teachers ?? []).filter((t) => t.office_id === current);
+  const seats = (current != null && snap.layouts?.[String(current)]) || [];
+  // 최신 상태로 교사 정보를 갱신해 둔다
+  const fresh = (t: TeacherStatus) => (snap.teachers ?? []).find((x) => x.id === t.id) ?? t;
+
+  const pick = (t: TeacherStatus) => {
+    const f = fresh(t);
+    setStep(f.callable ? { k: "category", t: f } : { k: "unavailable", t: f });
+  };
+
+  return (
+    <main className="page wide kiosk">
+      <div className="topbar">
+        <h1>선생님 호출</h1>
+        <Clock />
+      </div>
+      <ConnBanner conn={conn} />
+      {offices.length > 1 && (
+        <div className="tabs" role="tablist">
+          {offices.map((o) => (
+            <button key={o.id} role="tab" aria-selected={o.id === current} onClick={() => setOfficeId(o.id)}>
+              {o.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="muted">만날 선생님을 누르세요.</p>
+      <SeatMap seats={seats} teachers={teachers} onPick={pick} />
+
+      {step.k !== "home" && (
+        <Sheet onClose={() => step.k !== "waiting" && setStep({ k: "home" })}>
+          <KioskSheet step={step} setStep={setStep} fresh={fresh} />
+        </Sheet>
+      )}
+    </main>
+  );
+}
+
+function Clock() {
+  const now = useClock(10_000);
+  return <span className="muted">{now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>;
+}
+
+function KioskSheet({
+  step,
+  setStep,
+  fresh,
+}: {
+  step: Exclude<Step, { k: "home" }>;
+  setStep: (s: Step) => void;
+  fresh: (t: TeacherStatus) => TeacherStatus;
+}) {
+  const t = fresh(step.t);
+  const home = () => setStep({ k: "home" });
+  const header = (
+    <>
+      <div className="row kiosk-sheet-head">
+        <span className="chip-icon">{t.name.slice(0, 1)}</span>
+        <h2>{t.name} 선생님</h2>
+        <StatusBadge t={t} />
+      </div>
+      {t.note && <div className="kiosk-note" aria-label="선생님 메시지">💬 {noteText(t)}</div>}
+    </>
+  );
+
+  if (step.k === "unavailable") {
+    const v = statusView(t);
+    const why =
+      t.status === "IN_CLASS" ? "지금 수업 중이세요." : t.status === "AWAY" ? "지금 자리에 안 계세요." : "지금은 호출을 받을 수 없어요.";
+    return (
+      <div className="stack">
+        {header}
+        <div className={`kiosk-big tone-${v.tone}`}>{why}</div>
+        <p className="muted">잠시 뒤 다시 확인해 주세요.</p>
+        <button className="btn primary block" onClick={home}>처음으로</button>
+      </div>
+    );
+  }
+
+  if (step.k === "category") {
+    if (!t.callable) return <KioskSheet step={{ k: "unavailable", t }} setStep={setStep} fresh={fresh} />;
+    return (
+      <div className="stack">
+        {header}
+        <h2>무슨 일로 찾으세요?</h2>
+        <div className="kiosk-cats">
+          {(Object.keys(CATEGORY_LABEL) as CallCategory[]).map((c) => (
+            <button key={c} className="btn kiosk-cat" onClick={() => setStep({ k: "id", t, category: c })}>
+              {CATEGORY_LABEL[c]}
+            </button>
+          ))}
+        </div>
+        <button className="btn block" onClick={home}>취소</button>
+      </div>
+    );
+  }
+
+  if (step.k === "id") return <IdStep t={t} category={step.category} header={header} setStep={setStep} />;
+
+  if (step.k === "waiting") return <Waiting t={t} call={step.call} header={header} setStep={setStep} />;
+
+  // result
+  const ok = step.call.status === "ACCEPTED_NOW" || step.call.status === "ACCEPTED_LATER";
+  return (
+    <div className="stack">
+      {header}
+      <div className={`kiosk-big ${ok ? "tone-success" : "tone-neutral"}`} role="status">
+        {RESULT_LABEL[step.call.status]}
+      </div>
+      {ok && <p className="muted">교무실 앞에서 기다려 주세요.</p>}
+      <button className="btn primary block" onClick={home}>처음으로</button>
+    </div>
+  );
+}
+
+function IdStep({
+  t,
+  category,
+  header,
+  setStep,
+}: {
+  t: TeacherStatus;
+  category: CallCategory;
+  header: React.ReactNode;
+  setStep: (s: Step) => void;
+}) {
+  const [id, setId] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const press = (d: string) => setId((v) => (v.length < 5 ? v + d : v));
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") setId((v) => v.slice(0, -1));
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  const send = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const call = await post<CallInfo>("/calls", {
+        teacher_id: t.id,
+        category,
+        auth: { method: "manual", student_id: id },
+      });
+      setStep({ k: "waiting", t, call });
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "호출하지 못했습니다.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack">
+      {header}
+      <h2>학번 5자리를 눌러 주세요</h2>
+      <div className="kiosk-id" aria-live="polite" aria-label={`${id.length}자리 입력됨`}>
+        {Array.from({ length: 5 }, (_, i) => (
+          <span key={i} className={i < id.length ? "on" : ""}>{i < id.length ? (i < 2 ? id[i] : "●") : ""}</span>
+        ))}
+      </div>
+      <div className="keypad">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+          <button key={d} className="btn" onClick={() => press(d)}>{d}</button>
+        ))}
+        <button className="btn" onClick={() => setId("")} aria-label="모두 지우기">지움</button>
+        <button className="btn" onClick={() => press("0")}>0</button>
+        <button className="btn" onClick={() => setId((v) => v.slice(0, -1))} aria-label="한 자리 지우기">←</button>
+      </div>
+      {err && <div className="banner danger" role="alert">{err}</div>}
+      <button className="btn primary block" disabled={id.length !== 5 || busy} onClick={send}>
+        {CATEGORY_LABEL[category]}(으)로 호출하기
+      </button>
+      <button className="btn block" onClick={() => setStep({ k: "home" })}>취소</button>
+      <p className="muted">학번만 저장합니다. 이름이나 비밀번호는 묻지 않아요.</p>
+    </div>
+  );
+}
+
+function Waiting({
+  t,
+  call,
+  header,
+  setStep,
+}: {
+  t: TeacherStatus;
+  call: CallInfo;
+  header: React.ReactNode;
+  setStep: (s: Step) => void;
+}) {
+  const now = useClock();
+  const [err, setErr] = useState("");
+  const cancel = async () => {
+    try {
+      const c = await post<CallInfo>(`/calls/${call.id}/cancel`);
+      setStep({ k: "result", t, call: c });
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "취소하지 못했습니다.");
+    }
+  };
+  return (
+    <div className="stack">
+      {header}
+      <div className="kiosk-big tone-primary" role="status">선생님께 알렸어요</div>
+      <p className="muted">기다린 시간 {elapsed(call.created_at, now)}</p>
+      {call.reachable === false && (
+        <div className="banner warning">선생님 기기에 연결되지 않았습니다. 응답이 늦을 수 있어요.</div>
+      )}
+      {err && <div className="banner danger">{err}</div>}
+      <button className="btn danger block" onClick={cancel}>호출 취소</button>
+    </div>
+  );
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M0 교무실 표시 시험</title>
+<link rel="stylesheet" href="m0.css">
+<link rel="stylesheet" href="board.css">
+</head>
+<body class="board">
+<main>
+  <div class="board-head">
+    <div id="clock" class="board-clock">--:--:--</div>
+    <span id="conn" class="badge warn">연결 중</span>
+  </div>
+
+  <div id="alertbox" class="card board-alert" hidden>
+    <div class="board-alert-title">시험 호출</div>
+    <div id="alerttext" class="board-alert-text">예시교사1 선생님 · 학번 12*** · 질문</div>
+  </div>
+
+  <div id="unlock" class="card" hidden>
+    <p><b>소리가 자동으로 나지 않습니다.</b> 리모컨이나 화면으로 아래 버튼을 한 번 눌러 주세요. 이 결과(자동 재생 차단)를 표에 적어 주세요.</p>
+    <button class="primary" id="unlockbtn">소리 켜기</button>
+  </div>
+
+  <div class="card">
+    <h2>결과</h2>
+    <table>
+      <tr><th>자동 소리(첫 로드, 누르지 않음)</th><td id="autoplay">확인 중</td></tr>
+      <tr><th>호출 알림음</th><td id="beeps">0회</td></tr>
+      <tr><th>받은 시험 호출</th><td id="alerts">0회</td></tr>
+      <tr><th>연결 방식</th><td id="mode">SSE</td></tr>
+      <tr><th>끊김(재연결)</th><td id="reconnects">0회</td></tr>
+      <tr><th>이벤트 사이 최대 간격</th><td id="maxgap">-</td></tr>
+      <tr><th>쿠키 첫 방문 시각</th><td id="cookie">-</td></tr>
+      <tr><th>켜 둔 시간</th><td id="uptime">0분</td></tr>
+      <tr><th>화면이 멈췄던 시간(절전 의심)</th><td id="freezes">없음</td></tr>
+    </table>
+    <p class="muted">재부팅 뒤 다시 열었을 때 "쿠키 첫 방문 시각"이 같으면 쿠키가 유지된 것입니다. 8시간 이상 켜 두고 "화면이 멈췄던 시간"과 끊김 횟수를 적어 주세요.</p>
+  </div>
+
+  <div class="card"><h2>기록</h2><table id="log"><tr><th>시각</th><th>내용</th></tr></table></div>
+</main>
+<script src="board.js"></script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+/* 공통 요소. 색·크기는 tokens.css의 변수만 쓴다(CLAUDE.md). */
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  -webkit-font-smoothing: antialiased;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+h1, h2, h3 { color: var(--text-strong); margin: 0; }
+h1 { font-size: var(--text-xl); font-weight: 700; }
+h2 { font-size: var(--text-lg); font-weight: 700; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.page { max-width: var(--content-max); margin: 0 auto; padding: 12px var(--gutter) 40px; }
+.page.wide { max-width: none; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--row-min); }
+.muted { color: var(--text-secondary); font-size: var(--text-sm); }
+.stack { display: flex; flex-direction: column; gap: var(--gap-card); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.card { background: var(--surface); border-radius: var(--radius-card); padding: var(--space-card); }
+
+.btn {
+  min-height: var(--touch-min);
+  padding: 0 18px;
+  border-radius: var(--radius-button);
+  border: 0;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.btn.primary { background: var(--primary); color: var(--on-primary); min-height: var(--touch-main); }
+.btn.danger { background: var(--danger-tint); color: var(--danger); }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+.seg { display: flex; background: var(--surface-raised); border-radius: var(--radius-button); padding: 4px; gap: 4px; }
+.seg button {
+  flex: 1; min-height: var(--touch-main); border: 0; border-radius: calc(var(--radius-button) - 4px);
+  background: transparent; color: var(--text-secondary); font-weight: 700; font-size: var(--text-lg);
+}
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text-strong); }
+.seg button.on-success[aria-pressed="true"] { background: var(--success-bg); color: var(--success-fg); }
+.seg button.on-danger[aria-pressed="true"] { background: var(--danger-tint); color: var(--danger); }
+
+.input {
+  min-height: var(--touch-min); border-radius: var(--radius-input); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text-strong); padding: 0 14px; font: inherit;
+}
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: var(--radius-pill);
+  font-size: var(--text-sm); font-weight: 600; white-space: nowrap;
+}
+.badge.success { background: var(--success-bg); color: var(--success-fg); }
+.badge.primary { background: var(--primary-tint); color: var(--primary-text); }
+.badge.neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+.badge.danger { background: var(--danger-tint); color: var(--danger); }
+.badge.warning { background: var(--warning-bg); color: var(--warning-fg); }
+
+.banner { border-radius: var(--radius-tile); padding: 12px 16px; font-weight: 600; }
+.banner.danger { background: var(--danger-tint); color: var(--danger); }
+.banner.warning { background: var(--warning-bg); color: var(--warning-fg); }
+
+.tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.tabs button {
+  min-height: var(--touch-min); padding: 0 18px; border-radius: var(--radius-pill); border: 0;
+  background: var(--surface); color: var(--text-secondary); font-weight: 600; white-space: nowrap;
+}
+.tabs button[aria-selected="true"] { background: var(--text-strong); color: var(--surface); }
+
+/* 하단 시트 (PLAN 6.0: 세부 내용과 동작은 하단 시트로) */
+.sheet-backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet {
+  background: var(--surface); width: 100%; max-width: var(--content-max);
+  border-radius: var(--radius-card) var(--radius-card) 0 0; padding: 20px var(--gutter) calc(20px + env(safe-area-inset-bottom));
+  max-height: 92vh; overflow: auto;
+}
+
+.list-row { display: flex; align-items: center; gap: 12px; min-height: var(--row-min); padding: 8px 0; border-bottom: 1px solid var(--border); }
+.list-row:last-child { border-bottom: 0; }
+.chip-icon {
+  width: 38px; height: 38px; border-radius: var(--radius-pill); background: var(--primary-tint); color: var(--primary-text);
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none;
+}

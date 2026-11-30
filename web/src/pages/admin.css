@@ -1,0 +1,21 @@
+.admin-body { display: grid; grid-template-columns: 1fr 320px; gap: var(--gap-card); align-items: start; }
+@media (max-width: 900px) { .admin-body { grid-template-columns: 1fr; } }
+.admin-canvas {
+  touch-action: none; user-select: none;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 5% 5%;
+}
+.admin-box { z-index: 1;
+  position: absolute; display: flex; align-items: center; justify-content: center; text-align: center;
+  background: var(--primary-tint); color: var(--primary-text); border: 2px solid var(--primary);
+  border-radius: var(--radius-tile); font-weight: 700; cursor: move; padding: 4px; word-break: keep-all;
+}
+.admin-box.fixture { z-index: 0; background: var(--surface-raised); color: var(--text-secondary); border-style: dashed; border-color: var(--border-strong); }
+.admin-box.selected { outline: 3px solid var(--text-strong); outline-offset: 1px; z-index: 2; }
+.admin-handle {
+  position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; cursor: nwse-resize;
+  background: var(--primary); border-radius: 6px 0 var(--radius-tile) 0;
+}
+.admin-side select.input { width: 100%; }

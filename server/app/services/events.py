@@ -1,0 +1,112 @@
+"""SSE 구독자와 이벤트 발송(PLAN 5.1). 프로세스 메모리에 있으므로 uvicorn 워커는 1개여야 한다.
+
+라우트(동기 함수, 스레드 풀)에서 publish()를 부르면, 각 구독자의 이벤트 루프로 안전하게 넘긴다.
+구독자별 큐 크기를 제한하고, 넘치면 그 연결을 끊는다(클라이언트가 재연결해 snapshot을 다시 받는다).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+QUEUE_MAX = 100
+CLOSE = object()  # 큐에 넣으면 연결을 끊는다
+
+
+@dataclass(eq=False)
+class Subscriber:
+    device_id: int
+    kind: str
+    teacher_id: int | None
+    office_id: int | None
+    loop: asyncio.AbstractEventLoop
+    queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(QUEUE_MAX))
+    closed: bool = False
+
+
+Target = Callable[[Subscriber], bool]
+
+
+class Broker:
+    def __init__(self) -> None:
+        self._subs: set[Subscriber] = set()
+        self._lock = threading.Lock()
+
+    def subscribe(self, sub: Subscriber) -> None:
+        with self._lock:
+            self._subs.add(sub)
+
+    def unsubscribe(self, sub: Subscriber) -> None:
+        with self._lock:
+            self._subs.discard(sub)
+
+    def subscribers(self) -> list[Subscriber]:
+        with self._lock:
+            return list(self._subs)
+
+    def connected(self, pred: Target) -> bool:
+        return any(pred(s) for s in self.subscribers() if not s.closed)
+
+    def _put(self, sub: Subscriber, item: Any) -> None:
+        if sub.closed:
+            return
+        try:
+            sub.queue.put_nowait(item)
+        except asyncio.QueueFull:
+            sub.closed = True
+            # 꽉 찬 큐를 비우고 종료 신호만 남긴다.
+            while not sub.queue.empty():
+                sub.queue.get_nowait()
+            sub.queue.put_nowait(CLOSE)
+
+    def publish(self, event: str, data: dict[str, Any], target: Target) -> int:
+        n = 0
+        for sub in self.subscribers():
+            if sub.closed or not target(sub):
+                continue
+            n += 1
+            try:
+                sub.loop.call_soon_threadsafe(self._put, sub, (event, data))
+            except RuntimeError:  # 루프가 이미 닫힘
+                sub.closed = True
+        return n
+
+    def close_device(self, device_id: int) -> None:
+        """폐기된 기기의 연결을 끊는다(PLAN 13: 폐기 기기의 SSE 즉시 종료)."""
+        for sub in self.subscribers():
+            if sub.device_id == device_id:
+                try:
+                    sub.loop.call_soon_threadsafe(self._put, sub, CLOSE)
+                except RuntimeError:
+                    pass
+
+
+broker = Broker()
+
+
+# ── 대상 선택 ──────────────────────────────────────
+DISPLAY = {"office_monitor", "board"}
+TEACHER = {"teacher_agent", "teacher_web", "teacher_app"}
+
+
+def everyone(_s: Subscriber) -> bool:
+    return True
+
+
+def teacher_devices(teacher_id: int) -> Target:
+    return lambda s: s.kind in TEACHER and s.teacher_id == teacher_id
+
+
+def office_displays(office_id: int) -> Target:
+    return lambda s: s.kind in DISPLAY and s.office_id == office_id
+
+
+def device(device_id: int) -> Target:
+    return lambda s: s.device_id == device_id
+
+
+def any_of(*targets: Target) -> Target:
+    return lambda s: any(t(s) for t in targets)

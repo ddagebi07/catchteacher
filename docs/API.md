@@ -1,0 +1,128 @@
+# API 구조
+
+PLAN 5장을 서버에 옮긴 결과. 서버를 띄우면 `/api/docs`에서 같은 내용을 직접 호출해 볼 수 있다(OpenAPI).
+
+```
+cd server
+TC_DOMAIN=localhost TC_DB_PATH=./dev.db uv run python -m app.cli init-db
+TC_DOMAIN=localhost TC_DB_PATH=./dev.db uv run uvicorn --factory app.main:create_app --port 8000 --workers 1
+# → http://127.0.0.1:8000/api/docs
+```
+
+## 전체 구조
+
+```mermaid
+flowchart LR
+  subgraph 기기
+    SW[학생 웹<br/>student_web · 쿠키]
+    KI[복도 Toss Front 2<br/>kiosk · 쿠키]
+    BD[교무실 StanbyME<br/>board · 쿠키]
+    TA[교사 노트북 트레이<br/>teacher_agent · Bearer]
+    TW[교사 휴대폰 웹<br/>teacher_web · 쿠키]
+    AP[교사 앱<br/>teacher_app · Bearer]
+  end
+  subgraph 서버["FastAPI (워커 1개)"]
+    AUTH[api/auth.py<br/>토큰 확인 · Origin 검사 · 종류별 권한]
+    R1[devices · students<br/>등록]
+    R2[teachers<br/>현황 · 교사 설정]
+    R3[calls<br/>호출]
+    R4[appointments<br/>예약]
+    R5[stream<br/>SSE · snapshot]
+    SVC[services<br/>presence · calls · escalation · push]
+    DB[(SQLite WAL)]
+  end
+  SW & KI & BD & TA & TW & AP -->|HTTPS| AUTH
+  AUTH --> R1 & R2 & R3 & R4 & R5
+  R1 & R2 & R3 & R4 & R5 --> SVC --> DB
+  R5 -. SSE .-> SW & KI & BD & TA & TW & AP
+```
+
+## 인증
+
+| 방식 | 기기 | 규칙 |
+| --- | --- | --- |
+| `__Host-device` 쿠키 (Secure, HttpOnly, SameSite=Lax) | 학생 웹, 복도, 교무실 표시, 교사 휴대폰 웹 | 쓰기 요청은 `Origin: https://DOMAIN`만 허용. 개인 기기 180일, 공용 컴퓨터는 세션 쿠키 + 서버 1시간 만료 |
+| `Authorization: Bearer` | 트레이 앱, 교사 앱, (Pi 모니터) | Origin이 있으면 사이트 또는 교사 앱 출처여야 함. CORS는 교사 앱 출처만 |
+
+토큰은 32바이트 난수이고 DB에는 SHA-256만 저장한다. 등록 코드는 8자리(0, O, 1, I 제외), 1회용이다.
+
+등록 코드와 기기 종류(`POST /devices/pair`의 `client`):
+
+| 코드 | 발급 | client → 기기 종류 |
+| --- | --- | --- |
+| `teacher` | `cli pair-code teacher "이름"` (24시간) | agent → teacher_agent, web → teacher_web, app → teacher_app |
+| `teacher_phone` | 트레이 "휴대폰 등록" (10분, M5) | web → teacher_web, app → teacher_app |
+| `kiosk` / `board` | `cli pair-code kiosk|board "교무실"` | web → kiosk / board |
+| `office_monitor` | `cli pair-code monitor "교무실"` | device → office_monitor |
+| `admin` | `cli pair-code admin` | web → admin (자리 배치 편집) |
+
+## 경로와 구현 상태
+
+✅ 동작 · ⏳ 경로·형식만 있음(501 `not_implemented`, 괄호는 구현 단계)
+
+| 경로 | 허용 기기 | 상태 |
+| --- | --- | --- |
+| `GET /api/healthz` | 누구나 | ✅ |
+| `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
+| `POST /api/students/unregister` | student | ✅ |
+| `POST /api/devices/pair` | 미인증 | ✅ |
+| `GET /api/me` | 모든 기기 | ✅ |
+| `GET /api/offices` | 모든 기기 | ✅ |
+| `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ (재실은 교사 수동 전환만) |
+| `GET /api/offices/{id}/layout` | 모든 기기 | ✅ 자리 배치 |
+| `GET /api/admin/teachers` | admin | ✅ |
+| `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트. 교사 책상은 `rot`만 보내면 서버가 고정 크기로 정함(응답의 `desk`) |
+| `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |
+| `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |
+| `POST /api/calls/{id}/cancel` | 만든 기기 | ✅ |
+| `POST /api/calls/{id}/respond` | 해당 교사 | ✅ now / later / decline |
+| `GET /api/teacher/calls` | teacher | ✅ 대기 + 오늘 |
+| `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |
+| `PUT /api/teacher/presence` | teacher | ✅ PRESENT/AWAY. AUTO는 ⏳ (M2) |
+| `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
+| `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
+| `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
+| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 공용 화면에는 음성 안내 시점에 `call.announce` |
+| `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
+| `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |
+| `POST·DELETE /api/push/fcm` | teacher_app | ⏳ (M7b) |
+| `GET /api/teachers/{id}/slots` | student | ⏳ (M8) |
+| `POST /api/appointments`, `GET /api/appointments/mine` | student / student, teacher | ⏳ (M8) |
+| `POST /api/appointments/{id}/cancel`, `/decide` | 당사자 / teacher | ⏳ (M8) |
+| `GET·POST /api/teacher/availability`, `DELETE /api/teacher/availability/{id}` | teacher | ⏳ (M8) |
+| `POST /api/teacher/slots`, `POST /api/teacher/slots/{id}/close` | teacher | ⏳ (M8) |
+| `PUT /api/teacher/settings` | teacher | ⏳ (M8) |
+
+## 오류 형식
+
+```json
+{"error": {"code": "cooldown", "message": "한국어 안내", "retry_after": 120}}
+```
+
+400 형식(`invalid_request`, `invalid_student_id`, `invalid_code`, `wrong_client`), 401 `unauthorized`, 403 `forbidden`·`bad_origin`·`network_not_allowed`, 404, 409 상태 충돌, 429 `rate_limited`(`retry_after`), 501 `not_implemented`.
+형식 오류 응답에는 보낸 값을 되돌려 넣지 않는다(코드·QR 원문이 섞일 수 있어서).
+
+## 최소 구성 직접 해 보기 (개발용, http)
+
+```
+cd web && npm ci && npm run build && cd ../server
+export TC_DOMAIN=127.0.0.1:8000 TC_DB_PATH=./dev.db TC_DEV_INSECURE_HTTP=1 TC_WEB_DIST=../web/dist
+uv run python -m app.cli init-db
+uv run python -m app.cli import offices ../data-templates/offices.csv
+uv run python -m app.cli import teachers ../data-templates/teachers.csv
+uv run python -m app.cli pair-code admin
+uv run python -m app.cli pair-code kiosk 교무실A
+uv run python -m app.cli pair-code board 교무실A
+uv run python -m app.cli pair-code teacher 예시교사1
+uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+브라우저에서 `/admin`, `/teacher`, `/kiosk`, `/board`를 각각 열고 코드를 넣는다. 같은 브라우저에서 여러 화면을 열려면 시크릿 창이나 다른 프로필을 쓴다(기기 쿠키가 하나라서).
+`TC_DEV_INSECURE_HTTP`는 같은 망 시험용이다. 쿠키가 Secure가 아니므로 실제 운영에는 쓰지 않는다. 다른 기기(Toss Front 2, StanbyME)로 시험하려면 `TC_DOMAIN`을 서버 PC의 `IP:8000`으로 하고 `--host 0.0.0.0`으로 띄운다.
+
+## 다음 순서
+
+1. **M2** 재실·호출 설정 판정, 신호·수동 전환·주간 설정 API, 10초 스케줄러, SSE·snapshot, `tools/sim_agent.py`
+2. **M3** 호출 상태 기계, 제한, 단계 알림(교무실 표시 → 노트북 → 휴대폰), `tools/sim_monitor.py`
+3. **M4** 웹 화면(학생·교사·복도·`/board`) → 웹뷰로 실제 기기 시험
+4. 네이티브: 트레이 앱(M5), 복도 WebView 앱(M6), 교사 앱(M7b)

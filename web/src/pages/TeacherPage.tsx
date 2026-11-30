@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, post, put } from "../api/client";
+import { useLive, type LiveEvent } from "../api/live";
+import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me } from "../api/types";
+import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, useClock } from "../components/common";
+import { chime, soundReady, tryUnlock } from "../components/sound";
+
+// 교사 PC 웹(최소 구성): 상태 전환과 쌓인 호출 확인·응답.
+export function TeacherPage({ me }: { me: Me }) {
+  const [soundOk, setSoundOk] = useState(soundReady());
+  const onEvent = useCallback((e: LiveEvent) => {
+    if (e.type === "call.created") {
+      chime(2);
+      document.title = "● 학생 호출 · 교사 호출";
+    }
+  }, []);
+  const { snap, conn, refresh } = useLive(onEvent);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const now = useClock();
+
+  useEffect(() => {
+    tryUnlock().then(setSoundOk);
+  }, []);
+
+  const pending = (snap?.calls ?? []).filter((c) => c.status === "PENDING");
+  const done = (snap?.calls ?? []).filter((c) => c.status !== "PENDING");
+  useEffect(() => {
+    document.title = pending.length ? `(${pending.length}) 학생 호출 · 교사 호출` : "교사 호출";
+  }, [pending.length]);
+
+  // 서버 응답 전에는 바뀐 것으로 보여 주지 않는다(PLAN 3.1.1). 실패하면 알린다.
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr("");
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "처리하지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const t = snap?.teacher;
+  return (
+    <main className="page">
+      <div className="topbar">
+        <h1>{me.teacher?.name} 선생님</h1>
+        {t && <StatusBadge t={t} />}
+      </div>
+      <div className="stack">
+        <ConnBanner conn={conn} />
+        {!soundOk && (
+          <button className="btn block" onClick={async () => setSoundOk(await tryUnlock())}>
+            🔔 호출 알림음 켜기
+          </button>
+        )}
+        {err && <div className="banner danger" role="alert">{err}</div>}
+
+        <section className="card stack" aria-label="내 상태">
+          <h2>재실</h2>
+          <div className="seg" role="group" aria-label="재실 전환">
+            <button className="on-success" aria-pressed={t?.status === "PRESENT"} disabled={busy}
+              onClick={() => act(() => put("/teacher/presence", { status: "PRESENT" }))}>재실</button>
+            <button aria-pressed={t?.status === "AWAY"} disabled={busy}
+              onClick={() => act(() => put("/teacher/presence", { status: "AWAY" }))}>부재</button>
+          </div>
+          <h2>호출 받기</h2>
+          <div className="seg" role="group" aria-label="호출 받기 전환">
+            <button className="on-success" aria-pressed={t?.call_mode === "FREE"} disabled={busy}
+              onClick={() => act(() => put("/teacher/call-mode", { mode: "FREE" }))}>Free</button>
+            <button className="on-danger" aria-pressed={t?.call_mode === "DND"} disabled={busy}
+              onClick={() => act(() => put("/teacher/call-mode", { mode: "DND" }))}>방해 금지</button>
+          </div>
+          <p className="muted">
+            {t?.callable ? "학생이 지금 호출할 수 있어요." : "학생에게는 호출할 수 없다고 보여요."} 방해 금지로 바꾸면 기다리는 호출은 끝납니다.
+          </p>
+        </section>
+
+        <NoteCard current={t ? noteText(t) : ""} busy={busy}
+          save={(text, until) => act(() => put("/teacher/note", { text, until }))} />
+
+        <section className="card" aria-label="기다리는 호출">
+          <h2>기다리는 호출 {pending.length > 0 && <span className="badge danger">{pending.length}</span>}</h2>
+          {pending.length === 0 && <p className="muted">기다리는 호출이 없어요.</p>}
+          {pending.map((c) => (
+            <PendingRow key={c.id} c={c} now={now} busy={busy}
+              respond={(action) => act(() => post(`/calls/${c.id}/respond`, { action }))} />
+          ))}
+        </section>
+
+        <section className="card" aria-label="오늘 지난 호출">
+          <h2>오늘 지난 호출</h2>
+          {done.length === 0 && <p className="muted">아직 없어요.</p>}
+          {done.map((c) => (
+            <div key={c.id} className="list-row">
+              <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
+              <div style={{ flex: 1 }}>
+                <div><b>{c.student_id}</b> · {CATEGORY_LABEL[c.category]}</div>
+                <div className="muted">{hhmm(c.created_at)} · {RESULT_LABEL[c.status]}</div>
+              </div>
+              {c.status === "EXPIRED" && <span className="badge warning">놓침</span>}
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function PendingRow({
+  c,
+  now,
+  busy,
+  respond,
+}: {
+  c: CallInfo;
+  now: Date;
+  busy: boolean;
+  respond: (a: "now" | "later" | "decline") => void;
+}) {
+  return (
+    <div className="list-row" style={{ flexWrap: "wrap" }}>
+      <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
+      <div style={{ flex: 1, minWidth: 160 }}>
+        <div><b>학번 {c.student_id}</b> · {CATEGORY_LABEL[c.category]}</div>
+        <div className="muted">{elapsed(c.created_at, now)} 기다리는 중</div>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => respond("now")}>지금 나감</button>
+        <button className="btn" disabled={busy} onClick={() => respond("later")}>5분 후</button>
+        <button className="btn danger" disabled={busy} onClick={() => respond("decline")}>어려움</button>
+      </div>
+    </div>
+  );
+}
+
+const NOTE_PRESETS = ["회의 중", "수업 준비 중", "곧 돌아옵니다", "점심 식사 중", "외부 출장"];
+type UntilChoice = "none" | "30" | "60" | "time";
+
+/** 상태 메시지: 학생·복도 화면의 내 자리에 보인다. 지울 시각을 정하면 서버가 그때 지운다. */
+function NoteCard({
+  current,
+  busy,
+  save,
+}: {
+  current: string;
+  busy: boolean;
+  save: (text: string, until: string | null) => void;
+}) {
+  const [text, setText] = useState("");
+  const [choice, setChoice] = useState<UntilChoice>("none");
+  const [time, setTime] = useState("13:00");
+
+  const untilIso = (): string | null => {
+    const now = new Date();
+    if (choice === "30" || choice === "60") return new Date(now.getTime() + Number(choice) * 60_000).toISOString();
+    if (choice === "time") {
+      const [h, m] = time.split(":").map(Number);
+      const d = new Date(now);
+      d.setHours(h, m, 0, 0);
+      if (d <= now) d.setDate(d.getDate() + 1); // 이미 지난 시각이면 내일 그 시각
+      return d.toISOString();
+    }
+    return null;
+  };
+
+  return (
+    <section className="card stack" aria-label="상태 메시지">
+      <h2>상태 메시지</h2>
+      <p className="muted">학생과 복도 화면의 내 자리에 보여요.</p>
+      {current ? (
+        <div className="row">
+          <span className="badge primary">지금 보이는 메시지</span>
+          <b>{current}</b>
+          <button className="btn" disabled={busy} onClick={() => save("", null)}>지우기</button>
+        </div>
+      ) : (
+        <p className="muted">지금은 메시지가 없어요.</p>
+      )}
+      <div className="row">
+        {NOTE_PRESETS.map((p) => (
+          <button key={p} className="btn" onClick={() => setText(p)}>{p}</button>
+        ))}
+      </div>
+      <input
+        className="input"
+        maxLength={30}
+        value={text}
+        placeholder="예: 회의 중, 13시 복귀"
+        aria-label="상태 메시지 입력"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="row">
+        <label className="row">
+          <span className="muted">자동으로 지우기</span>
+          <select className="input" value={choice} onChange={(e) => setChoice(e.target.value as UntilChoice)}>
+            <option value="none">안 함</option>
+            <option value="30">30분 뒤</option>
+            <option value="60">1시간 뒤</option>
+            <option value="time">시각 정하기</option>
+          </select>
+        </label>
+        {choice === "time" && (
+          <input className="input" type="time" value={time} aria-label="지울 시각" onChange={(e) => setTime(e.target.value)} />
+        )}
+      </div>
+      <button
+        className="btn primary"
+        disabled={busy || !text.trim()}
+        onClick={() => {
+          save(text.trim(), untilIso());
+          setText("");
+        }}
+      >
+        메시지 보이기
+      </button>
+    </section>
+  );
+}

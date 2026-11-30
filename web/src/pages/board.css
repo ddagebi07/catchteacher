@@ -1,0 +1,14 @@
+/* 멀리서 읽도록 화면 폭에 비례하는 글씨. */
+.board-page { min-height: 100vh; padding: 2vw 3vw; display: flex; flex-direction: column; gap: 1.5vw; }
+.board-page.flash { animation: board-flash 0.5s ease-in-out 6 alternate; }
+@keyframes board-flash { from { background: var(--bg); } to { background: var(--primary-tint); } }
+.board-head { display: flex; justify-content: space-between; align-items: baseline; }
+.board-head h1 { font-size: 3.2vw; }
+.board-clock { font-size: 4vw; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.board-unlock { font-size: 2vw; min-height: 6vw; }
+.board-calls { display: flex; flex-direction: column; gap: 1.2vw; }
+.board-call { background: var(--primary); color: var(--on-primary); border-radius: var(--radius-card); padding: 2vw 2.5vw; }
+.board-call-teacher { font-size: 5vw; font-weight: 700; line-height: 1.15; }
+.board-call-detail { font-size: 2.6vw; opacity: 0.95; margin-top: 0.6vw; }
+.board-page .banner { font-size: 2vw; }
+.board-test { align-self: flex-end; margin-top: auto; }

@@ -1,0 +1,44 @@
+.seat-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.seat-slot { position: absolute; padding: 4px; z-index: 1; }
+.seat {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border-radius: var(--radius-tile); border: 2px solid transparent; text-align: center; padding: 8px;
+  background: var(--surface-raised); color: var(--text-strong); min-height: var(--touch-min);
+}
+.seat.fill { width: 100%; height: 100%; min-height: 0; padding: 4px; gap: 2px; overflow: hidden; }
+.seat.fixture {
+  position: absolute; background: transparent; border: 2px dashed var(--border-strong);
+  color: var(--text-secondary); font-size: var(--text-sm);
+}
+.seat.teacher { font: inherit; cursor: default; }
+button.seat.teacher { cursor: pointer; }
+.seat-name { font-weight: 700; font-size: var(--text-lg); line-height: 1.2; word-break: keep-all; }
+.seat.big .seat-name { font-size: var(--text-2xl); }
+.seat.tone-success { border-color: var(--success-fg); background: var(--success-bg); }
+.seat.tone-danger { border-color: var(--danger); }
+.seat.tone-warning { border-color: var(--warning-fg); }
+.seat.tone-neutral { opacity: 0.75; }
+
+.seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--gap-card); }
+.seat-grid .seat { min-height: 96px; }
+.seat-grid.big { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+
+/* 상태 메시지: 상자 안에서 한 줄로 줄인다 */
+.seat-note {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-sm); color: var(--text-secondary);
+}
+.seat.big .seat-note { font-size: var(--text-lg); }
+/* 책상 방향: 의자 쪽 가장자리에 막대. 크기는 고정, 글자는 늘 바로 선다. */
+.seat-chair { position: absolute; background: var(--border-strong); border-radius: 999px; pointer-events: none; }
+.rot-0 .seat-chair { left: 30%; right: 30%; bottom: 0; height: 4px; }
+.rot-180 .seat-chair { left: 30%; right: 30%; top: 0; height: 4px; }
+.rot-90 .seat-chair { top: 30%; bottom: 30%; left: 0; width: 4px; }
+.rot-270 .seat-chair { top: 30%; bottom: 30%; right: 0; width: 4px; }

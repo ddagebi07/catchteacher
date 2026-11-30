@@ -1,0 +1,247 @@
+"""호출 상태 기계(PLAN 3.2). 최소 구성: 알림은 교무실 공용 화면(1단계)과 교사 화면 목록만.
+
+노트북 팝업(2단계)과 휴대폰 푸시(3단계)는 아직 없다.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import timedelta
+
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import clock
+from app.config import Settings
+from app.db import queue_event
+from app.errors import ApiError
+from app.models import Call, Delivery, Device, Student, Teacher
+from app.security import mask_student_id
+from app.services import events
+from app.services import presence as presence_service
+
+log = logging.getLogger(__name__)
+
+RESPOND = {"now": "ACCEPTED_NOW", "later": "ACCEPTED_LATER", "decline": "DECLINED"}
+TERMINAL_FOR_COOLDOWN = ("ACCEPTED_NOW", "ACCEPTED_LATER", "DECLINED", "CANCELLED", "EXPIRED")
+
+
+def to_dict(call: Call, teacher: Teacher | None = None, *, with_student: bool = True) -> dict:
+    d = {
+        "id": call.id,
+        "teacher_id": call.teacher_id,
+        "category": call.category,
+        "status": call.status,
+        "auth_method": call.auth_method,
+        "created_at": call.created_at.isoformat(),
+        "expires_at": call.expires_at.isoformat(),
+        "responded_at": call.responded_at.isoformat() if call.responded_at else None,
+        "level": call.level,
+    }
+    if teacher is not None:
+        d["teacher_name"] = teacher.name
+        d["office_id"] = teacher.office_id
+    if with_student:
+        d["student_id"] = call.student_id
+    return d
+
+
+def _targets(call: Call, teacher: Teacher) -> events.Target:
+    return events.any_of(
+        events.teacher_devices(teacher.id),
+        events.device(call.origin_device_id),
+        events.office_displays(teacher.office_id),
+    )
+
+
+def notify_closed(db: Session, call: Call) -> None:
+    teacher = db.get(Teacher, call.teacher_id)
+    queue_event(db, "call.closed", to_dict(call, teacher), _targets(call, teacher))
+
+
+def create(
+    db: Session,
+    settings: Settings,
+    *,
+    origin: Device,
+    student_id: str,
+    auth_method: str,
+    teacher_id: int,
+    category: str,
+) -> Call:
+    now = clock.now()
+    teacher = db.get(Teacher, teacher_id)
+    if teacher is None or not teacher.active:
+        raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    student = db.get(Student, student_id)
+    # 1. 학생 차단
+    if student is not None and student.blocked:
+        raise ApiError(403, "student_blocked", "지금은 호출할 수 없습니다. 담당 선생님께 문의하세요.")
+    # 2. 교사 호출 가능
+    if not presence_service.get(db, teacher.id).callable_for(teacher):
+        raise ApiError(409, "teacher_unavailable", "지금은 선생님을 호출할 수 없습니다.")
+    # 3. 진행 중 호출
+    if db.scalar(select(Call.id).where(Call.student_id == student_id, Call.status == "PENDING")):
+        raise ApiError(409, "call_in_progress", "이미 기다리는 호출이 있습니다.")
+    # 4. 재호출 대기: 같은 교사, 직전 호출이 끝난 시각부터(기본안 B5: UNAVAILABLE 제외)
+    last_end = db.scalar(
+        select(func.max(Call.responded_at)).where(
+            Call.student_id == student_id,
+            Call.teacher_id == teacher.id,
+            Call.status.in_(TERMINAL_FOR_COOLDOWN),
+        )
+    )
+    if last_end is not None:
+        wait = int((last_end + timedelta(seconds=settings.CALL_COOLDOWN_S) - now).total_seconds())
+        if wait > 0:
+            raise ApiError(429, "cooldown", "같은 선생님은 잠시 뒤 다시 호출할 수 있습니다.", wait)
+    # 5. 일일 한도(서울 자정 기준, 기본안 B7)
+    day_start = clock.local_midnight_utc(clock.local_now().date())
+    today = db.scalar(
+        select(func.count()).select_from(Call).where(Call.student_id == student_id, Call.created_at >= day_start)
+    )
+    if today >= settings.CALL_DAILY_LIMIT:
+        raise ApiError(429, "daily_limit", "오늘 호출할 수 있는 횟수를 모두 썼습니다.")
+    # 6. 교사 대기 한도
+    pending = db.scalar(
+        select(func.count()).select_from(Call).where(Call.teacher_id == teacher.id, Call.status == "PENDING")
+    )
+    if pending >= settings.TEACHER_PENDING_MAX:
+        raise ApiError(409, "teacher_busy", "선생님께 기다리는 호출이 많습니다. 잠시 뒤 다시 해 주세요.")
+
+    if student is None:
+        db.add(Student(student_id=student_id, blocked=False, created_at=now))
+        db.flush()  # 관계를 정의하지 않았으므로 학생 행을 먼저 넣는다(외래키)
+    call = Call(
+        id=str(uuid.uuid4()),
+        student_id=student_id,
+        teacher_id=teacher.id,
+        category=category,
+        status="PENDING",
+        auth_method=auth_method,
+        created_at=now,
+        expires_at=now + timedelta(seconds=settings.CALL_TTL_S),
+        level=0,
+        origin_device_id=origin.id,
+    )
+    db.add(call)
+    try:
+        db.flush()
+    except IntegrityError as e:  # 같은 학생의 동시 생성: 부분 유니크 인덱스
+        raise ApiError(409, "call_in_progress", "이미 기다리는 호출이 있습니다.") from e
+
+    # 1단계: 교무실 공용 화면이 접속 중이면 알림.
+    shown = events.broker.connected(events.office_displays(teacher.office_id))
+    call.level = 1
+    db.add(Delivery(call_id=call.id, level=1, channel="monitor", result="sent" if shown else "skipped", at=now))
+    data = to_dict(call, teacher)
+    data["reachable"] = shown or events.broker.connected(events.teacher_devices(teacher.id))
+    queue_event(db, "call.created", data, events.any_of(events.teacher_devices(teacher.id), events.device(origin.id)))
+    if shown:
+        queue_event(db, "call.alert", data, events.office_displays(teacher.office_id))
+    call.next_announce_at = first_announce_at(settings, now, teacher_reachable=events.broker.connected(
+        events.teacher_devices(teacher.id)))
+    log.info("호출 생성: call=%s teacher=%s student=%s", call.id, teacher.id, mask_student_id(student_id))
+    return call
+
+
+def respond(db: Session, call_id: str, device: Device, action: str) -> Call:
+    call = db.get(Call, call_id)
+    if call is None or call.teacher_id != device.teacher_id:
+        raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
+    now = clock.now()
+    res = db.execute(
+        update(Call)
+        .where(Call.id == call_id, Call.status == "PENDING")
+        .values(status=RESPOND[action], responded_at=now, responded_device_id=device.id, next_escalation_at=None, next_announce_at=None)
+    )
+    if res.rowcount != 1:
+        raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
+    teacher = db.get(Teacher, call.teacher_id)
+    teacher.unresponsive = False
+    teacher.missed_streak = 0
+    db.refresh(call)
+    notify_closed(db, call)
+    return call
+
+
+def cancel(db: Session, call_id: str, device: Device) -> Call:
+    call = db.get(Call, call_id)
+    if call is None or call.origin_device_id != device.id:
+        raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
+    res = db.execute(
+        update(Call).where(Call.id == call_id, Call.status == "PENDING")
+        .values(status="CANCELLED", responded_at=clock.now(), next_escalation_at=None, next_announce_at=None)
+    )
+    if res.rowcount != 1:
+        raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
+    db.refresh(call)
+    notify_closed(db, call)
+    return call
+
+
+def first_announce_at(settings: Settings, now, *, teacher_reachable: bool):
+    """교무실 공용 화면 음성 안내의 첫 시점(BOARD_TTS_MODE). None이면 읽지 않는다."""
+    mode = settings.BOARD_TTS_MODE
+    if mode == "unanswered":
+        return now + timedelta(seconds=settings.BOARD_TTS_DELAY_S)
+    if mode == "immediate" or (mode == "unreachable" and not teacher_reachable):
+        return now
+    return None
+
+
+def announce_due(db: Session, settings: Settings) -> int:
+    """음성 안내 시점이 된 대기 호출을 교무실 공용 화면에 보낸다(call.announce). 스케줄러가 1초마다 부른다."""
+    now = clock.now()
+    rows = db.execute(
+        select(Call.id, Call.announce_count).where(
+            Call.status == "PENDING", Call.next_announce_at.is_not(None), Call.next_announce_at <= now
+        )
+    ).all()
+    repeat = settings.BOARD_TTS_REPEAT if settings.BOARD_TTS_MODE == "unanswered" else 1
+    n = 0
+    for cid, count in rows:
+        count += 1
+        nxt = now + timedelta(seconds=settings.BOARD_TTS_DELAY_S) if count < repeat else None
+        res = db.execute(
+            update(Call).where(Call.id == cid, Call.status == "PENDING", Call.announce_count == count - 1)
+            .values(announce_count=count, next_announce_at=nxt)
+        )
+        if res.rowcount != 1:
+            continue
+        n += 1
+        call = db.get(Call, cid)
+        db.refresh(call)
+        teacher = db.get(Teacher, call.teacher_id)
+        data = to_dict(call, teacher)
+        data["announce_count"] = count
+        queue_event(db, "call.announce", data, events.office_displays(teacher.office_id))
+    return n
+
+
+def expire_due(db: Session) -> int:
+    """TTL이 지난 대기 호출을 EXPIRED로. 스케줄러가 1초마다 부른다(DB 기준이라 재시작해도 이어진다)."""
+    now = clock.now()
+    ids = db.scalars(select(Call.id).where(Call.status == "PENDING", Call.expires_at <= now)).all()
+    n = 0
+    for cid in ids:
+        res = db.execute(
+            update(Call).where(Call.id == cid, Call.status == "PENDING")
+            .values(status="EXPIRED", responded_at=now, next_escalation_at=None, next_announce_at=None)
+        )
+        if res.rowcount != 1:
+            continue
+        n += 1
+        call = db.get(Call, cid)
+        db.refresh(call)
+        teacher = db.get(Teacher, call.teacher_id)
+        # 연속 2건 EXPIRED면 "응답 어려움"(PLAN 3.1)
+        teacher.missed_streak += 1
+        if teacher.missed_streak >= 2 and not teacher.unresponsive:
+            teacher.unresponsive = True
+            queue_event(db, "presence.changed",
+                        presence_service.public(teacher, presence_service.get(db, teacher.id)), events.everyone)
+        notify_closed(db, call)
+    return n
