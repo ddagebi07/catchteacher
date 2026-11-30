@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M0 SSE 시험</title>
+<link rel="stylesheet" href="m0.css">
+</head>
+<body>
+<main>
+  <h1>SSE 연결 유지 시험</h1>
+  <p class="muted">서버가 5초마다 이벤트를 보냅니다. 이 화면을 학교 Wi-Fi에서 30분 이상 켜 두고 아래 값을 docs/M0.md에 적으세요.</p>
+  <div class="card">
+    <h2>상태 <span id="state" class="badge warn">연결 중</span></h2>
+    <table>
+      <tr><th>경과 시간</th><td id="elapsed">0초</td></tr>
+      <tr><th>받은 이벤트</th><td id="count">0</td></tr>
+      <tr><th>끊김(재연결) 횟수</th><td id="reconnects">0</td></tr>
+      <tr><th>이벤트 사이 최대 간격</th><td id="maxgap">-</td></tr>
+      <tr><th>서버→화면 지연(마지막)</th><td id="lag">-</td></tr>
+    </table>
+    <p class="muted">이벤트 간격이 45초를 넘으면 본 시스템은 재연결합니다(PLAN 5.1). 지연 값은 기기 시계가 맞을 때만 의미가 있습니다.</p>
+  </div>
+  <div class="card"><h2>기록</h2><table id="log"><tr><th>시각</th><th>내용</th></tr></table></div>
+</main>
+<script src="sse.js"></script>
+</body>
+</html>

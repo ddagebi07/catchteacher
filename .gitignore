@@ -1,0 +1,58 @@
+# 비밀값 (CLAUDE.md: 커밋 금지)
+.env
+*.env
+!deploy/env.example
+env
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+vapid*.json
+
+# DB, 실제 데이터 (실제 명단·시간표는 저장소 밖에 둔다)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+real-data/
+*.xlsx
+*.xls
+*.hwp
+*.hwpx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.spec
+
+# Node / web
+node_modules/
+web/dist/
+.vite/
+
+# Android / Capacitor
+.gradle/
+local.properties
+**/android/app/build/
+**/ios/App/Pods/
+*.apk
+*.aab
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,34 @@
+/* M0 시험 페이지 전용. 값은 PLAN 6.0 토큰(밝게/어둡게)을 옮긴 것. 본 웹은 web/src/theme를 쓴다. */
+:root {
+  --primary: #3182F6; --primary-text: #2272EB; --bg: #F2F4F6; --surface: #FFFFFF;
+  --border: #E5E8EB; --text-strong: #191F28; --text: #333D4B; --text-secondary: #6B7684;
+  --danger: #D22030; --success-bg: #F0FAF6; --success: #027648; --warning-bg: #FFF9E7; --warning: #A66300;
+  --radius-card: 20px; --radius-button: 14px; --radius-input: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #3485FA; --primary-text: #449BFF; --bg: #17171C; --surface: #202027;
+    --border: #2C2C35; --text-strong: #FFFFFF; --text: #E4E4E5; --text-secondary: #9E9EA4;
+    --danger: #F04251; --success-bg: #153729; --success: #16BB76; --warning-bg: #3D2D1A; --warning: #FFB134;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 16px 20px 40px; }
+h1 { color: var(--text-strong); font-size: 24px; }
+h2 { color: var(--text-strong); font-size: 18px; margin: 0 0 8px; }
+.card { background: var(--surface); border-radius: var(--radius-card); padding: 16px; margin-bottom: 12px; display: block; }
+.row { min-height: 56px; text-decoration: none; color: var(--text-strong); font-weight: 600; }
+.row span { display: block; font-weight: 400; color: var(--text-secondary); font-size: 14px; margin-top: 4px; }
+button, select, input { font: inherit; min-height: 48px; border-radius: var(--radius-button); border: 1px solid var(--border); padding: 0 16px; background: var(--surface); color: var(--text); }
+button.primary { background: var(--primary); color: #fff; border: 0; font-weight: 600; min-height: 52px; }
+input { border-radius: var(--radius-input); }
+.badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.ok { background: var(--success-bg); color: var(--success); }
+.warn { background: var(--warning-bg); color: var(--warning); }
+.bad { color: var(--danger); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+video { width: 100%; max-height: 50vh; border-radius: var(--radius-card); background: #000; }
+.muted { color: var(--text-secondary); font-size: 14px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M0 QR 시험</title>
+<link rel="stylesheet" href="m0.css">
+</head>
+<body>
+<main>
+  <h1>카메라 QR 읽기 시험</h1>
+  <div class="card">
+    <p><b>읽은 값은 화면에 보여 주지 않고, 저장하거나 서버로 보내지 않습니다.</b> 길이와 문자 종류 같은 형식만 보여 줍니다. 페이지를 닫으면 모두 사라집니다.</p>
+    <p class="muted">이 시험은 M0 확인용입니다. 본 시스템의 복도 단말기는 네이티브 앱(CameraX + ZXing)에서 QR을 읽습니다(PLAN 9.1).</p>
+  </div>
+
+  <div class="card">
+    <h2>1. 카메라</h2>
+    <div class="controls">
+      <select id="camera" aria-label="카메라 선택"><option value="">기본 카메라</option></select>
+      <button class="primary" id="start">카메라 켜기</button>
+      <button id="stop">끄기</button>
+    </div>
+    <video id="video" playsinline muted></video>
+    <p class="muted" id="caminfo">카메라 꺼짐</p>
+  </div>
+
+  <div class="card">
+    <h2>2. USB 바코드 스캐너(대안 시험)</h2>
+    <p class="muted">스캐너는 키보드처럼 입력합니다. 아래 칸을 누르고 스캔하면 Enter와 함께 분석합니다. 입력 내용은 가려집니다.</p>
+    <input id="scanner" type="password" autocomplete="off" aria-label="스캐너 입력" placeholder="여기를 누르고 스캔">
+  </div>
+
+  <div class="card">
+    <h2>3. 학번 포함 여부 (선택)</h2>
+    <p class="muted">본인 학번을 넣으면 QR 안에 그 숫자가 그대로 들어 있는지만 확인합니다.</p>
+    <input id="sid" inputmode="numeric" maxlength="5" pattern="\d{5}" placeholder="학번 5자리" aria-label="학번">
+  </div>
+
+  <div class="card">
+    <h2>결과</h2>
+    <table id="results">
+      <tr><th>#</th><th>방법</th><th>시각</th><th>길이</th><th>문자 종류</th><th>URL</th><th>학번 포함</th><th>1번과 같음</th><th>지문</th><th>인식 시간</th></tr>
+    </table>
+    <p class="muted">"지문"은 값의 SHA-256 앞 4자리입니다. 원문을 알아낼 수 없습니다. 다음 날 다시 읽어 지문이 같은지 종이에 적어 비교하면 고정 값인지 알 수 있습니다.</p>
+    <button id="clear">결과 지우기</button>
+  </div>
+</main>
+<script src="vendor/jsQR-1.4.0.js"></script>
+<script src="qr.js"></script>
+</body>
+</html>
