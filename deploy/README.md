@@ -1,10 +1,10 @@
 # deploy: EC2 설치 (PLAN 11)
 
-도메인 `callt.gcflarchive.co.kr`, Ubuntu 24.04 arm64(t4g.micro), Session Manager로 접속하는 기준이다. 스크립트는 AWS 자원을 만들거나 바꾸지 않는다.
+도메인 `callt.gcflarchive.co.kr`, Ubuntu 24.04 이상 arm64(t4g.micro), Session Manager로 접속하는 기준이다. 서버용 Python 3.12는 스크립트가 따로 받는다. 스크립트는 AWS 자원을 만들거나 바꾸지 않는다.
 
 ## 설치 전에 AWS에서 직접 할 것
 
-1. 인스턴스: Ubuntu 24.04 arm64, gp3 20GB 암호화, IMDSv2 필수.
+1. 인스턴스: Ubuntu 24.04 또는 26.04 arm64, gp3 20GB 암호화, IMDSv2 필수.
 2. Session Manager: 인스턴스 역할에 `AmazonSSMManagedInstanceCore` 정책.
 3. 보안 그룹: 인바운드 80, 443만 전체 허용. 22는 열지 않는다.
 4. Elastic IP를 붙이고, DNS에 `callt.gcflarchive.co.kr` A 레코드 → 그 Elastic IP.

@@ -1,5 +1,6 @@
 #!/bin/bash
-# 교사 호출 서버 설치·업데이트 (PLAN 11). Ubuntu 24.04, EC2 Session Manager에서 실행한다.
+# 교사 호출 서버 설치·업데이트 (PLAN 11). Ubuntu 24.04 이상, EC2 Session Manager에서 실행한다.
+# 서버용 Python 3.12는 배포판과 상관없이 uv가 따로 받아 /opt/teachercall/python에 둔다.
 #
 #   curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/install.sh \
 #     | sudo bash -s -- callt.gcflarchive.co.kr
@@ -28,7 +29,8 @@ die() { printf '\n\033[31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] \
 	|| die "도메인을 첫 인자로 주세요. 예) sudo bash install.sh callt.gcflarchive.co.kr"
 . /etc/os-release
-[ "${VERSION_ID:-}" = "24.04" ] || echo "주의: Ubuntu 24.04가 아닙니다(${PRETTY_NAME:-?}). 계속합니다."
+[ "${ID:-}" = "ubuntu" ] || echo "주의: Ubuntu가 아닙니다(${PRETTY_NAME:-?}). 계속합니다."
+echo "OS: ${PRETTY_NAME:-?}"
 
 case "$(uname -m)" in
 	aarch64) NODE_ARCH=arm64 ;;
@@ -40,7 +42,7 @@ say "1/9 패키지 설치"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
-	ca-certificates curl git xz-utils sqlite3 tzdata python3.12 python3.12-venv caddy unattended-upgrades
+	ca-certificates curl git xz-utils sqlite3 tzdata python3 python3-venv caddy unattended-upgrades
 # 보안 업데이트 자동 적용
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'APT'
 APT::Periodic::Update-Package-Lists "1";
@@ -105,11 +107,16 @@ rm -rf "$BASE/web.old"
 say "7/9 서버(Python) 설치"
 if [ ! -x "$BASE/uv/bin/uv" ] || [ "$("$BASE/uv/bin/uv" --version | cut -d' ' -f2)" != "$UV_VERSION" ]; then
 	rm -rf "$BASE/uv"
-	python3.12 -m venv "$BASE/uv"
+	python3 -m venv "$BASE/uv"
 	"$BASE/uv/bin/pip" install -q "uv==$UV_VERSION"
 fi
-UV_PROJECT_ENVIRONMENT="$BASE/venv" UV_PYTHON_DOWNLOADS=never UV_CACHE_DIR=/root/.cache/uv \
-	"$BASE/uv/bin/uv" sync --frozen --no-dev --python /usr/bin/python3.12 --project "$SRC/server" --quiet
+# 서버는 Python 3.12 고정(pyproject). 배포판 Python과 상관없이 uv가 받은 3.12를 쓴다.
+export UV_PYTHON_INSTALL_DIR="$BASE/python" UV_CACHE_DIR=/root/.cache/uv
+"$BASE/uv/bin/uv" python install 3.12 --quiet
+chmod -R a+rX "$BASE/python"
+UV_PROJECT_ENVIRONMENT="$BASE/venv" "$BASE/uv/bin/uv" sync --frozen --no-dev --managed-python --python 3.12 \
+	--project "$SRC/server" --quiet
+"$BASE/venv/bin/python" --version
 
 say "8/9 설정 파일과 서비스"
 if [ ! -f "$ETC/env" ]; then
