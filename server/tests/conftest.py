@@ -85,3 +85,37 @@ def seeded(db):
         run_import(db, kind, TEMPLATES / f"{kind}.csv", dry_run=False)
     db.commit()
     return db
+
+
+def make_device(db, kind, *, teacher_id=None, office_id=None, student_id=None):
+    """테스트용 기기를 바로 만든다. Bearer 머리글을 돌려준다."""
+    from app.models import Device
+    from app.security import hash_secret, new_token
+
+    token = new_token()
+    d = Device(kind=kind, token_hash=hash_secret(token), teacher_id=teacher_id, office_id=office_id,
+               student_id=student_id, label="test", created_at=clock.now())
+    db.add(d)
+    db.commit()
+    return {"Authorization": f"Bearer {token}"}, d
+
+
+@pytest.fixture
+def world(seeded):
+    """교무실A, 예시교사1·2, 복도·공용 화면·교사 기기."""
+    from sqlalchemy import select
+
+    from app.models import Office, Teacher
+
+    db = seeded
+    a = db.scalar(select(Office).where(Office.name == "교무실A"))
+    t1 = db.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
+    t2 = db.scalar(select(Teacher).where(Teacher.name == "예시교사2"))
+    kiosk, kiosk_dev = make_device(db, "kiosk", office_id=a.id)
+    board, board_dev = make_device(db, "board", office_id=a.id)
+    teacher1, _ = make_device(db, "teacher_web", teacher_id=t1.id)
+    teacher1b, _ = make_device(db, "teacher_agent", teacher_id=t1.id)
+    teacher2, _ = make_device(db, "teacher_web", teacher_id=t2.id)
+    admin, _ = make_device(db, "admin")
+    return dict(db=db, office=a, t1=t1, t2=t2, kiosk=kiosk, kiosk_dev=kiosk_dev, board=board,
+                board_dev=board_dev, teacher1=teacher1, teacher1b=teacher1b, teacher2=teacher2, admin=admin)

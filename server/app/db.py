@@ -82,6 +82,13 @@ def session_scope() -> Iterator[Session]:
     try:
         yield s
         s.commit()
+        # 커밋이 끝난 뒤에만 이벤트를 보낸다(롤백된 변경을 알리지 않게).
+        pending = s.info.pop("events", [])
+        if pending:
+            from app.services.events import broker
+
+            for event, data, target in pending:
+                broker.publish(event, data, target)
     except Exception:
         s.rollback()
         raise
@@ -93,3 +100,8 @@ def get_session() -> Iterator[Session]:
     """FastAPI 의존성. 성공하면 커밋, 예외면 롤백."""
     with session_scope() as s:
         yield s
+
+
+def queue_event(db: Session, event: str, data: dict, target) -> None:  # noqa: ANN001
+    """커밋 뒤에 보낼 SSE 이벤트를 쌓는다."""
+    db.info.setdefault("events", []).append((event, data, target))

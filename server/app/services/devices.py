@@ -27,6 +27,7 @@ PAIR_MATRIX: dict[str, dict[str, str]] = {
     "office_monitor": {"device": "office_monitor"},
     "kiosk": {"web": "kiosk"},
     "board": {"web": "board"},
+    "admin": {"web": "admin"},
 }
 
 
@@ -48,7 +49,7 @@ def issue_pair_code(
         raise ValueError(f"알 수 없는 코드 종류: {kind}")
     if kind.startswith("teacher") and teacher_id is None:
         raise ValueError("교사 코드에는 teacher_id가 필요합니다")
-    if not kind.startswith("teacher") and office_id is None:
+    if kind in ("office_monitor", "kiosk", "board") and office_id is None:
         raise ValueError("장비 코드에는 office_id가 필요합니다")
     code = new_pair_code()
     row = PairingCode(
@@ -187,3 +188,6 @@ def revoke_device(db: Session, dev: Device, reason: str, actor_device_id: int | 
     if dev.revoked_at is None:
         dev.revoked_at = clock.now()
         audit.record(db, "device.revoked", f"device:{dev.id}", {"reason": reason}, actor_device_id)
+        from app.services.events import broker
+
+        broker.close_device(dev.id)

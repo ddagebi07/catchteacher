@@ -32,7 +32,8 @@ TEACHER_KINDS = ("teacher_agent", "teacher_web", "teacher_app")
 STUDENT_KINDS = ("student_web",)
 KIOSK_KINDS = ("kiosk",)
 DISPLAY_KINDS = ("office_monitor", "board")
-ALL_KINDS = TEACHER_KINDS + STUDENT_KINDS + KIOSK_KINDS + DISPLAY_KINDS
+ADMIN_KINDS = ("admin",)
+ALL_KINDS = TEACHER_KINDS + STUDENT_KINDS + KIOSK_KINDS + DISPLAY_KINDS + ADMIN_KINDS
 
 
 @dataclass

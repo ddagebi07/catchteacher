@@ -6,24 +6,56 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import appointments, calls, devices, stream, students, teachers
+from app.api import appointments, calls, devices, layout, stream, students, teachers
 from app.config import Settings, get_settings
-from app.db import get_engine
+from app.db import get_engine, session_scope
 from app.errors import install_handlers
 from app.schemas import Health
 
 log = logging.getLogger("teachercall")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def _tick() -> None:
+    from app.services import calls as call_service
+
+    with session_scope() as db:
+        call_service.expire_due(db)
+
+
+async def _scheduler(stop: asyncio.Event) -> None:
+    """1초마다 DB에서 기한이 지난 항목을 처리한다(PLAN 3.3). 타이머를 메모리에만 두지 않는다."""
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(_tick)
+        except Exception:  # noqa: BLE001
+            log.exception("스케줄러 오류")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=1.0)
+
+
+def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) -> FastAPI:
     settings = settings or get_settings()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        stop = asyncio.Event()
+        task = asyncio.create_task(_scheduler(stop)) if run_scheduler else None
+        yield
+        stop.set()
+        if task:
+            await task
+
     app = FastAPI(
+        lifespan=lifespan,
         title="교사 호출 API",
         version="0.1.0",
         docs_url="/api/docs",
@@ -53,7 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.exception("DB 상태 확인 실패")
             return Health(ok=False, db=False)
 
-    for module in (devices, students, teachers, calls, appointments, stream):
+    for module in (devices, students, teachers, layout, calls, appointments, stream):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

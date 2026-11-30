@@ -1,0 +1,72 @@
+"""교무실 자리 배치. 관리자가 웹에서 네모 상자를 배치한다(사용자 지시 2026-11-30, PLAN 0.3 변경)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.api.auth import ADMIN_KINDS, Auth, require
+from app.db import get_session, queue_event
+from app.errors import ApiError
+from app.models import Office, Seat, Teacher
+from app.schemas import AdminTeacherOut, LayoutIn, LayoutOut, SeatOut
+from app.services import audit, events
+
+router = APIRouter(tags=["자리 배치"])
+ADMIN = require(*ADMIN_KINDS)
+
+
+def _office(db: Session, office_id: int) -> Office:
+    o = db.get(Office, office_id)
+    if o is None or not o.active:
+        raise ApiError(404, "not_found", "교무실을 찾을 수 없습니다.")
+    return o
+
+
+def layout_of(db: Session, office_id: int) -> LayoutOut:
+    seats = db.scalars(select(Seat).where(Seat.office_id == office_id).order_by(Seat.id)).all()
+    return LayoutOut(
+        office_id=office_id,
+        seats=[SeatOut(id=s.id, teacher_id=s.teacher_id, label=s.label, x=s.x, y=s.y, w=s.w, h=s.h) for s in seats],
+    )
+
+
+@router.get("/offices/{office_id}/layout", response_model=LayoutOut, summary="교무실 자리 배치")
+def get_layout(office_id: int, _: Auth = Depends(require()), db: Session = Depends(get_session)) -> LayoutOut:
+    _office(db, office_id)
+    return layout_of(db, office_id)
+
+
+@router.get("/admin/teachers", response_model=list[AdminTeacherOut], summary="배치에 쓸 교사 목록(관리자)")
+def admin_teachers(_: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[AdminTeacherOut]:
+    rows = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
+    return [AdminTeacherOut(id=t.id, name=t.name, office_id=t.office_id) for t in rows]
+
+
+@router.put("/admin/offices/{office_id}/layout", response_model=LayoutOut, summary="자리 배치 저장(관리자, 전체 교체)")
+def put_layout(
+    office_id: int, body: LayoutIn, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
+) -> LayoutOut:
+    _office(db, office_id)
+    seen: set[int] = set()
+    for i, s in enumerate(body.seats, start=1):
+        if s.x + s.w > 1000 or s.y + s.h > 1000:
+            raise ApiError(400, "out_of_bounds", f"{i}번 상자가 배치도 밖으로 나갔습니다.")
+        if s.teacher_id is not None:
+            t = db.get(Teacher, s.teacher_id)
+            if t is None or not t.active or t.office_id != office_id:
+                raise ApiError(400, "wrong_teacher", f"{i}번 상자의 선생님이 이 교무실 소속이 아닙니다.")
+            if s.teacher_id in seen:
+                raise ApiError(400, "duplicate_teacher", f"{t.name} 선생님이 두 자리에 배치되었습니다.")
+            seen.add(s.teacher_id)
+        elif not s.label.strip():
+            raise ApiError(400, "label_required", f"{i}번 상자에 선생님이나 이름표를 넣어 주세요.")
+    db.execute(delete(Seat).where(Seat.office_id == office_id))
+    for s in body.seats:
+        db.add(Seat(office_id=office_id, teacher_id=s.teacher_id, label=s.label.strip(), x=s.x, y=s.y, w=s.w, h=s.h))
+    db.flush()
+    audit.record(db, "layout.saved", f"office:{office_id}", {"seats": len(body.seats)}, auth.device.id)
+    out = layout_of(db, office_id)
+    queue_event(db, "layout.changed", out.model_dump(), events.everyone)
+    return out

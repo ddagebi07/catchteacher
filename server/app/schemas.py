@@ -15,7 +15,7 @@ CallStatus = Literal[
 ]
 AppointmentStatus = Literal["REQUESTED", "APPROVED", "REJECTED", "CANCELLED"]
 DeviceKind = Literal[
-    "teacher_agent", "teacher_web", "teacher_app", "student_web", "office_monitor", "kiosk", "board"
+    "teacher_agent", "teacher_web", "teacher_app", "student_web", "office_monitor", "kiosk", "board", "admin"
 ]
 PairClient = Literal["web", "agent", "app", "device"]
 
@@ -245,3 +245,38 @@ class SlotCreateIn(Strict):
 
 class SlotCloseIn(Strict):
     confirm: bool = False  # 예약이 있으면 true로 다시 보내야 닫힌다(PLAN 3.4)
+
+
+# ── 자리 배치 ───────────────────────────────────────
+class SeatIn(Strict):
+    teacher_id: int | None = None
+    label: str = Field(default="", max_length=30)
+    x: int = Field(ge=0, le=999)
+    y: int = Field(ge=0, le=999)
+    w: int = Field(ge=10, le=1000)
+    h: int = Field(ge=10, le=1000)
+
+
+class SeatOut(BaseModel):
+    id: int
+    teacher_id: int | None
+    label: str
+    x: int
+    y: int
+    w: int
+    h: int
+
+
+class LayoutOut(BaseModel):
+    office_id: int
+    seats: list[SeatOut]
+
+
+class LayoutIn(Strict):
+    seats: list[SeatIn] = Field(max_length=100)
+
+
+class AdminTeacherOut(BaseModel):
+    id: int
+    name: str
+    office_id: int

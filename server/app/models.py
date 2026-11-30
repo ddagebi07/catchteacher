@@ -1,7 +1,9 @@
 """데이터 모델. PLAN 2장.
 
-PLAN과 다른 점(승인 대기, 질문 B1): devices에 shared, expires_at을 추가했다.
-공용 컴퓨터의 서버 1시간 만료(PLAN 4.2)를 저장할 곳이 필요하다.
+PLAN과 다른 점:
+- (승인 대기, 질문 B1) devices에 shared, expires_at 추가. 공용 컴퓨터 1시간 만료(PLAN 4.2)를 저장한다.
+- (사용자 지시 2026-11-30) 교무실 자리 배치 seats 테이블과 관리자 기기(admin). 관리자는 웹에서
+  교무실별로 네모 상자를 자유롭게 배치한다. 비밀번호 없이 CLI가 발급한 1회용 코드로 등록한다.
 """
 
 from __future__ import annotations
@@ -34,8 +36,9 @@ DEVICE_KINDS = (
     "office_monitor",
     "kiosk",
     "board",
+    "admin",
 )
-PAIRING_KINDS = ("teacher", "teacher_phone", "office_monitor", "kiosk", "board")
+PAIRING_KINDS = ("teacher", "teacher_phone", "office_monitor", "kiosk", "board", "admin")
 PERIOD_KINDS = ("class", "break", "lunch", "after")
 CALL_CATEGORIES = ("question", "consult", "submit", "etc")
 CALL_STATUSES = (
@@ -295,6 +298,24 @@ class Appointment(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     reminded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class Seat(Base):
+    """교무실 자리 배치의 네모 상자. 좌표는 배치도 캔버스 기준 0~1000 단위(화면 크기에 비례해 그린다)."""
+
+    __tablename__ = "seats"
+    __table_args__ = (
+        CheckConstraint("x >= 0 AND y >= 0 AND w > 0 AND h > 0", name="ck_seats_geom"),
+        CheckConstraint("x + w <= 1000 AND y + h <= 1000", name="ck_seats_bounds"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
+    teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"))  # 비면 출입문·창문 같은 표시용 상자
+    label: Mapped[str] = mapped_column(String(30), default="")
+    x: Mapped[int] = mapped_column(Integer)
+    y: Mapped[int] = mapped_column(Integer)
+    w: Mapped[int] = mapped_column(Integer)
+    h: Mapped[int] = mapped_column(Integer)
 
 
 class AuditLog(Base):

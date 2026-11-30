@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.api.auth import TEACHER_KINDS, Auth, not_implemented, require
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Office, Presence, Teacher
+from app import clock
+from app.models import Call, Office, Presence, Teacher
+from app.services import presence as presence_service
 from app.schemas import (
     AvailabilityRuleIn,
     AvailabilityRuleOut,
@@ -76,9 +78,21 @@ def office_teachers(
 TEACHER = require(*TEACHER_KINDS)
 
 
-@teacher_router.get("/calls", response_model=list[CallOut], summary="내 호출 목록")
-def my_calls(status: str = Query("pending", pattern="^(pending|all)$"), _: Auth = Depends(TEACHER)) -> list[CallOut]:
-    raise not_implemented("M3")
+@teacher_router.get("/calls", response_model=list[CallOut], summary="내 호출 목록(pending 또는 오늘 전체)")
+def my_calls(
+    status: str = Query("pending", pattern="^(pending|all)$"),
+    auth: Auth = Depends(TEACHER),
+    db: Session = Depends(get_session),
+) -> list[CallOut]:
+    from app.api.calls import call_out
+
+    q = select(Call).where(Call.teacher_id == auth.device.teacher_id)
+    if status == "pending":
+        q = q.where(Call.status == "PENDING")
+    else:
+        q = q.where(Call.created_at >= clock.local_midnight_utc(clock.local_now().date()))
+    rows = db.scalars(q.order_by(Call.created_at.desc())).all()
+    return [call_out(c, with_student=True) for c in rows]
 
 
 @teacher_router.post("/signal", response_model=Ok, summary="노트북 신호(30초마다, 잠금·절전 즉시)")
@@ -86,14 +100,39 @@ def signal(_body: SignalIn, _: Auth = Depends(require("teacher_agent"))) -> Ok:
     raise not_implemented("M2")
 
 
-@teacher_router.put("/presence", response_model=PresenceOut, summary="재실 수동 전환(AUTO는 수동 해제)")
-def put_presence(_body: PresenceIn, _: Auth = Depends(TEACHER)) -> PresenceOut:
-    raise not_implemented("M2")
+def _presence_out(teacher: Teacher, st: presence_service.State) -> PresenceOut:
+    return PresenceOut(
+        status=st.status, source=st.source, call_mode=st.call_mode,  # type: ignore[arg-type]
+        call_mode_source=st.call_mode_source, callable=st.callable_for(teacher),  # type: ignore[arg-type]
+    )
+
+
+def _my_teacher(auth: Auth, db: Session) -> Teacher:
+    t = db.get(Teacher, auth.device.teacher_id)
+    if t is None or not t.active:
+        raise ApiError(403, "forbidden", "등록된 선생님 기기가 아닙니다.")
+    return t
+
+
+@teacher_router.get("/presence", response_model=PresenceOut, summary="내 현재 상태")
+def get_presence(auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
+    t = _my_teacher(auth, db)
+    return _presence_out(t, presence_service.get(db, t.id))
+
+
+@teacher_router.put("/presence", response_model=PresenceOut, summary="재실 수동 전환")
+def put_presence(body: PresenceIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
+    if body.status == "AUTO":
+        # 자동 판정(노트북 신호·시간표)은 최소 구성에 없다.
+        raise not_implemented("M2 자동 판정")
+    t = _my_teacher(auth, db)
+    return _presence_out(t, presence_service.set_status(db, t, body.status))
 
 
 @teacher_router.put("/call-mode", response_model=PresenceOut, summary="Free/방해 금지 즉시 전환")
-def put_call_mode(_body: CallModeIn, _: Auth = Depends(TEACHER)) -> PresenceOut:
-    raise not_implemented("M2")
+def put_call_mode(body: CallModeIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
+    t = _my_teacher(auth, db)
+    return _presence_out(t, presence_service.set_call_mode(db, t, body.mode))
 
 
 @teacher_router.get("/call-rules", response_model=list[CallRuleCell], summary="주간 칸별 호출 설정")

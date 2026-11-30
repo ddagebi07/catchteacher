@@ -4,6 +4,7 @@
     python -m app.cli import offices|teachers|periods|timetable|calendar FILE [--dry-run]
     python -m app.cli pair-code teacher "이름"
     python -m app.cli pair-code monitor|kiosk|board "교무실"
+    python -m app.cli pair-code admin                    (자리 배치 편집용 관리자 기기)
     python -m app.cli devices list|revoke ID
     python -m app.cli student block|unblock 학번
     python -m app.cli purge --before 2027-02-28 [--dry-run]
@@ -68,7 +69,10 @@ def cmd_import(args: argparse.Namespace) -> int:
 def cmd_pair_code(args: argparse.Namespace) -> int:
     settings = get_settings()
     with session_scope() as db:
-        if args.target == "teacher":
+        if args.target == "admin":
+            # 관리자(자리 배치 편집) 기기. 이름은 기기 이름표로만 쓴다.
+            code, row = issue_pair_code(db, "admin", ttl=timedelta(hours=settings.PAIR_CODE_TTL_H))
+        elif args.target == "teacher":
             teachers = db.scalars(select(Teacher).where(Teacher.name == args.name, Teacher.active.is_(True))).all()
             if len(teachers) != 1:
                 print(f"활성 교사 '{args.name}'을(를) 하나로 찾지 못했습니다({len(teachers)}명).", file=sys.stderr)
@@ -177,8 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
     imp.set_defaults(func=cmd_import)
 
     pc = sub.add_parser("pair-code", help="1회용 기기 등록 코드(24시간)")
-    pc.add_argument("target", choices=["teacher", *DEVICE_CODE_KINDS])
-    pc.add_argument("name", help="교사 이름 또는 교무실 이름")
+    pc.add_argument("target", choices=["teacher", "admin", *DEVICE_CODE_KINDS])
+    pc.add_argument("name", nargs="?", default="", help="교사 이름 또는 교무실 이름(admin은 생략)")
     pc.set_defaults(func=cmd_pair_code)
 
     dv = sub.add_parser("devices", help="기기 목록·폐기")
