@@ -35,3 +35,28 @@ def test_connection_pragmas(engine):
         assert c.execute(text("PRAGMA journal_mode")).scalar() == "wal"
         assert c.execute(text("PRAGMA foreign_keys")).scalar() == 1
         assert c.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+
+
+def test_upgrade_with_existing_rows_referencing_teachers(tmp_path):
+    """운영 DB처럼 teachers를 가리키는 행이 있어도 올라가야 한다(2026-12-01 배포 실패 재현).
+
+    처음 배포한 is_admin 마이그레이션은 표를 다시 만들다 외래 키로 실패하고 임시 표를 남겼다.
+    """
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "d41a9e2b7c10")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO offices (id, name, active) VALUES (1, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, office_id, name, auto_approve, unresponsive, missed_streak, active)"
+                       " VALUES (1, 1, '홍길동', 0, 0, 0, 1)"))
+        c.execute(text("INSERT INTO presence (teacher_id, status, source, call_mode, call_mode_source, changed_at)"
+                       " VALUES (1, 'PRESENT', 'manual', 'FREE', 'default', '2026-12-01 00:00:00')"))
+        c.execute(text("CREATE TABLE _alembic_tmp_teachers (id INTEGER)"))  # 실패한 첫 배포가 남긴 표
+    eng.dispose()
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.connect() as c:
+        assert c.execute(text("SELECT name, is_admin FROM teachers")).all() == [("홍길동", 0)]
+        assert c.execute(text("SELECT count(*) FROM presence")).scalar() == 1
+        assert c.execute(text("SELECT count(*) FROM sqlite_master WHERE name = '_alembic_tmp_teachers'")).scalar() == 0
