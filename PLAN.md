@@ -41,7 +41,7 @@
 | `KIOSK_MANUAL_ID_ENABLED` | `true` | 학번 직접 입력 |
 
 ### 0.3 범위 밖 (만들지 않는다)
-비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI). 예외: 교무실 자리 배치 편집(`/admin`, 2026-11-30)과 교무실·선생님 명단 관리(`/admin/roster`)와 기기 등록 코드 발급·기기 폐기(`/admin/devices`, 둘 다 2026-12-01)는 웹으로 둔다(사용자 지시).
+비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI). 예외: 교무실 자리 배치 편집(`/admin`, 2026-11-30)과 교무실·선생님 명단 관리(`/admin/roster`)와 기기 등록 코드 발급·기기 폐기(`/admin/devices`)와 시간표·교시·학사일정 CSV 올리기·내려받기(`/admin/schedule`, 모두 2026-12-01)는 웹으로 둔다(사용자 지시). 관리자 권한을 받은 선생님(`teachers.is_admin`)은 자기 교사 화면 기기(웹·앱)로 관리 화면을 쓴다.
 
 ## 1. 아키텍처
 
@@ -101,7 +101,7 @@ teacher-call/
 | 테이블 | 컬럼 |
 | --- | --- |
 | offices | id, name(unique), active |
-| teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active |
+| teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active, is_admin(bool, 관리자 권한) |
 | students | student_id(PK, 학번), blocked(bool), created_at |
 | devices | id, kind(`teacher_agent`,`teacher_web`,`teacher_app`,`student_web`,`office_monitor`,`kiosk`,`board`,`admin`), token_hash(unique), teacher_id?, student_id?, office_id?, label, created_at, last_seen_at, revoked_at? |
 | seats | id, office_id, teacher_id?(교무실 안에서 유일), label, x, y, w, h(배치도 0~1000 단위), rot(0/90/180/270). 교사 책상은 크기 고정(서버가 rot로 w·h를 정함), 이름표 상자(출입문·창문)는 크기 자유·회전 없음 |
@@ -137,13 +137,15 @@ teacher-call/
 | 1 | 유효한 재실 override | override 값 | manual |
 | 2 | 휴일, 주말, 근무 시간 밖 | AWAY | hours |
 | 3 | 지금이 해당 교사의 수업 교시 | IN_CLASS | schedule |
-| 4 | 신호 없음, 마지막 신호 90초 초과, suspended, locked | AWAY | agent |
+| 4a | 노트북 신호를 한 번도 보낸 적 없음(트레이 앱을 안 씀) | PRESENT | schedule |
+| 4 | 마지막 신호 90초 초과, suspended, locked | AWAY | agent |
 | 5 | idle_seconds ≥ 900 | AWAY | agent |
 | 6 | 그 밖 | PRESENT | agent |
 
 상태 값: `PRESENT`(재실), `IN_CLASS`(수업 중), `AWAY`(부재). 호출 가능 여부(Free / 방해 금지)는 재실과 별개의 값이며 3.1.1에서 정한다. 방해 금지를 켜도 재실 자동 판정은 계속된다.
 
-- override 만료: 설정 시각 이후 가장 가까운 교시 시작 또는 종료 시각. 남은 경계가 없으면 그날 23:59:59.
+- 4a는 2026-12-01 사용자 지시("시간표에 맞추어 자동으로 재실/부재")로 넣었다. 트레이 앱이 없는 선생님은 근무 시간의 수업 아닌 칸에서 재실이다. 트레이 앱이 신호를 보내기 시작하면 4~6을 쓴다.
+- override 만료: 설정 시각 이후 가장 가까운 교시 시작·종료 또는 근무 시작·종료(`WORK_START`, `WORK_END`) 시각. 남은 경계가 없으면 그날 23:59:59. 교사 화면의 "시간표대로"가 AUTO다.
 - 노트북이 잠금 해제 상태에서 lock 또는 suspend로 **바뀌는 순간** `PRESENT` override만 지운다. 자리를 뜬 교사가 재실로 남지 않게 하기 위해서다. 이미 잠긴 상태에서 휴대폰으로 설정한 재실은 유지한다.
 - `calendar_days`의 `use_weekday` 날짜는 주말이어도 근무일이며, 지정한 요일의 시간표를 쓴다.
 - 재실의 `AUTO` 선택은 재실 override 삭제다.
@@ -349,12 +351,14 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /teacher/schedule | 교사 | 요일×교시 격자. 칸을 눌러 Free/방해 금지 전환, 수업 칸은 잠금, 저장 즉시 반영 |
 | /teacher/appointments | 교사 | 승인, 거절, 시간대 관리, 자동 승인 |
 | /teacher/pair | 교사 | 휴대폰 등록, 홈 화면 추가 안내, 알림 허용 버튼 |
-| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 가려서 표시. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
-| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 일 공 이 공삼 학생이 복도에 있습니다"를 브라우저 음성(TTS)으로 읽음(학번 앞 세 자리는 한 자리씩, 4·5번째는 붙여서). 조건은 `BOARD_TTS_MODE`(기본: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번. `BOARD_TTS_DELAY_S`=60, `BOARD_TTS_REPEAT`=1) |
+| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 다섯 자리 모두 보임(2026-12-01 사용자 지시). 결과 창은 5초 뒤 저절로 닫히고 아래 막대가 차오름. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
+| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 어떤 화면 크기에서도 스크롤 없이 한 화면에 맞춤(배치도는 비율 유지, 글자는 배치도 폭에 비례). 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 일 공 이 공삼 학생이 복도에 있습니다"를 브라우저 음성(TTS)으로 읽음(학번 앞 세 자리는 한 자리씩, 4·5번째는 붙여서). 조건은 `BOARD_TTS_MODE`(기본: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번. `BOARD_TTS_DELAY_S`=60, `BOARD_TTS_REPEAT`=1). 화면은 호출 하나에 한 번만 읽고, 기기에 있는 음성 가운데 더 자연스러운 것(신경망·온라인 음성)을 고름 |
 | /admin/devices | 관리자 | 등록 코드 발급(선생님·복도·교무실 공용·관리자), 코드는 한 번만 보여 줌(저장·로그 없음, 캐시 금지). 기기 목록과 폐기(자기 기기는 불가) |
-| /admin/roster | 관리자 | 교무실·선생님 추가, 이름 바꾸기, 교무실 옮기기, 끄기·켜기(지우지 않음). 활성 선생님 이름은 서로 달라야 함. 끄거나 옮기면 자리 배치에서 빠지고 기다리는 호출은 UNAVAILABLE |
+| /admin/schedule | 관리자 | 선생님 시간표·교시·학사일정 CSV 내려받기와 올리기(형식은 10장). 올리면 추가·변경·삭제 미리 보기 후 "반영". 엑셀 CSV(CP949)도 받음. 반영하면 재실을 바로 다시 계산 |
+| /admin/roster | 관리자 | 선생님에게 관리자 권한 주기·빼기, 교무실·선생님 추가, 이름 바꾸기, 교무실 옮기기, 끄기·켜기(지우지 않음). 활성 선생님 이름은 서로 달라야 함. 끄거나 옮기면 자리 배치에서 빠지고 기다리는 호출은 UNAVAILABLE |
 | /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기, 교사 책상은 크기 고정·90도 회전(의자 쪽 표시), 이름표 상자는 크기 바꾸기, 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
 
+- 시각은 모든 화면에서 24시간제(예: 13:05). 글꼴은 Pretendard GOV(분할본을 서버가 직접 제공).
 - 모든 화면에서 선생님 이름은 이름 뒤에 "T"를 붙여 보인다(예: 김철수T, 2026-12-01 사용자 지시). 음성 안내는 "○○ 선생님"으로 읽는다.
 - 1280×800(복도 단말기)에서 스크롤 없이 주요 동작이 가능해야 한다.
 - 30명 교무실도 읽히도록 교사 목록은 격자 배치와 상태 필터를 쓴다.
@@ -468,6 +472,7 @@ calendar.csv    date,type,use_weekday             예) 2027-03-02,use_weekday,1
 - 동명이인은 가져오기를 중단하고 알린다.
 - 가져오기는 `--dry-run`에서 추가·변경·삭제 목록을 보여 주고, 전체가 유효할 때만 한 트랜잭션으로 반영한다.
 - 실제 교사 명단과 시간표는 git에 넣지 않는다.
+- periods, timetable, calendar는 관리자 웹 `/admin/schedule`에서도 같은 형식으로 올리고 내려받는다(2026-12-01). 교무실·선생님 명단은 CSV로 올리면 빠진 사람이 꺼지므로 웹에서는 `/admin/roster` 화면으로만 고친다.
 
 ```
 python -m app.cli init-db

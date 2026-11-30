@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import TEACHER_KINDS, Auth, not_implemented, require
+from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
 from app import clock
@@ -105,8 +106,11 @@ def signal(_body: SignalIn, _: Auth = Depends(require("teacher_agent"))) -> Ok:
     raise not_implemented("M2")
 
 
-def _presence_out(teacher: Teacher, st: presence_service.State) -> PresenceOut:
+def _presence_out(
+    teacher: Teacher, st: presence_service.State, manual_until: datetime | None = None
+) -> PresenceOut:
     return PresenceOut(
+        presence_expires_at=manual_until,
         status=st.status, source=st.source, call_mode=st.call_mode,  # type: ignore[arg-type]
         call_mode_source=st.call_mode_source, callable=st.callable_for(teacher),  # type: ignore[arg-type]
         note=st.note, note_until=st.note_until,
@@ -123,16 +127,20 @@ def _my_teacher(auth: Auth, db: Session) -> Teacher:
 @teacher_router.get("/presence", response_model=PresenceOut, summary="내 현재 상태")
 def get_presence(auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
     t = _my_teacher(auth, db)
-    return _presence_out(t, presence_service.get(db, t.id))
+    return _presence_out(t, presence_service.get(db, t.id), presence_service.override_until(db, t.id))
 
 
 @teacher_router.put("/presence", response_model=PresenceOut, summary="재실 수동 전환")
-def put_presence(body: PresenceIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
-    if body.status == "AUTO":
-        # 자동 판정(노트북 신호·시간표)은 최소 구성에 없다.
-        raise not_implemented("M2 자동 판정")
+def put_presence(
+    body: PresenceIn,
+    auth: Auth = Depends(TEACHER),
+    db: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> PresenceOut:
+    """PRESENT/AWAY는 다음 교시 경계까지 수동 전환, AUTO는 시간표대로(PLAN 3.1)."""
     t = _my_teacher(auth, db)
-    return _presence_out(t, presence_service.set_status(db, t, body.status))
+    st = presence_service.set_status(db, t, body.status, settings, auth.device.id)
+    return _presence_out(t, st, presence_service.override_until(db, t.id))
 
 
 @teacher_router.put("/call-mode", response_model=PresenceOut, summary="Free/방해 금지 즉시 전환")

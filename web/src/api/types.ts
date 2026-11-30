@@ -30,6 +30,16 @@ export interface TeacherStatus {
   note_until?: string | null;
 }
 
+/** GET/PUT /teacher/presence */
+export interface MyPresence {
+  status: PresenceStatus;
+  source: "manual" | "schedule" | "agent" | "hours";
+  call_mode: CallMode;
+  callable: boolean;
+  /** 직접 바꾼 재실이 끝나는 시각(다음 교시 경계). 시간표대로면 null */
+  presence_expires_at?: string | null;
+}
+
 /** rot: 교사 책상 방향(시계 방향). 의자 쪽 0=아래, 90=왼쪽, 180=위, 270=오른쪽 */
 export type Rot = 0 | 90 | 180 | 270;
 export interface Seat {

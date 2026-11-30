@@ -32,11 +32,6 @@ def test_presence_toggle_and_listing(world, bare_client):
     assert r.json()["status"] == "PRESENT"  # 방해 금지여도 재실은 유지
 
 
-def test_auto_presence_not_in_minimal(world, bare_client):
-    r = bare_client.put("/api/teacher/presence", json={"status": "AUTO"}, headers=world["teacher1"])
-    assert r.status_code == 501
-
-
 def test_cannot_call_unavailable_teacher(world, bare_client):
     r = call(bare_client, world)
     assert r.status_code == 409 and r.json()["error"]["code"] == "teacher_unavailable"

@@ -15,18 +15,22 @@ class ApiError(Exception):
         code: str,
         message: str,
         retry_after: int | None = None,
+        details: list[str] | None = None,
     ) -> None:
         super().__init__(code)
+        self.details = details
         self.status = status
         self.code = code
         self.message = message
         self.retry_after = retry_after
 
 
-def _body(code: str, message: str, retry_after: int | None = None) -> dict:
+def _body(code: str, message: str, retry_after: int | None = None, details: list[str] | None = None) -> dict:
     err: dict = {"code": code, "message": message}
     if retry_after is not None:
         err["retry_after"] = retry_after
+    if details:
+        err["details"] = details
     return {"error": err}
 
 
@@ -43,7 +47,7 @@ def install_handlers(app: FastAPI) -> None:
     async def _api_error(_req: Request, exc: ApiError) -> JSONResponse:
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
         return JSONResponse(
-            _body(exc.code, exc.message, exc.retry_after), status_code=exc.status, headers=headers
+            _body(exc.code, exc.message, exc.retry_after, exc.details), status_code=exc.status, headers=headers
         )
 
     @app.exception_handler(RequestValidationError)

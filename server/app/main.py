@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_devices, appointments, calls, devices, layout, roster, stream, students, teachers
+from app.api import admin_csv, admin_devices, appointments, calls, devices, layout, roster, stream, students, teachers
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -24,7 +25,12 @@ from app.schemas import Health
 log = logging.getLogger("teachercall")
 
 
+PRESENCE_REFRESH_S = 10
+_last_presence_refresh = float("-inf")
+
+
 def _tick(settings: Settings) -> None:
+    global _last_presence_refresh
     from app.services import calls as call_service
     from app.services import presence as presence_service
 
@@ -32,6 +38,11 @@ def _tick(settings: Settings) -> None:
         call_service.expire_due(db)
         call_service.announce_due(db, settings)
         presence_service.expire_notes(db)
+        # 재실 자동 판정(시간표·근무 시간)은 10초마다(PLAN 3.1)
+        mono = time.monotonic()
+        if mono - _last_presence_refresh >= PRESENCE_REFRESH_S:
+            _last_presence_refresh = mono
+            presence_service.refresh_all(db, settings)
 
 
 async def _scheduler(stop: asyncio.Event, settings: Settings) -> None:
@@ -50,6 +61,8 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        global _last_presence_refresh
+        _last_presence_refresh = float("-inf")  # 시작하자마자 한 번 계산
         stop = asyncio.Event()
         task = asyncio.create_task(_scheduler(stop, settings)) if run_scheduler else None
         yield
@@ -88,7 +101,7 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
             log.exception("DB 상태 확인 실패")
             return Health(ok=False, db=False)
 
-    for module in (devices, students, teachers, layout, roster, admin_devices, calls, appointments, stream):
+    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, calls, appointments, stream):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

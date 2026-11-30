@@ -63,7 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
    ```
 3. `/admin`에서 자리 배치를 저장한다.
 
-명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음).
+명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음). 같은 화면에서 특정 선생님에게 관리자 권한을 주면, 그 선생님의 교사 화면에 '관리' 버튼이 생긴다.
+
+4. 시간표. 관리자 화면 `/admin/schedule`에서 교시(periods), 선생님 시간표(timetable), 학사일정(calendar) CSV를 올린다. 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
 
 ## 자주 쓰는 명령
 
