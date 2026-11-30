@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
+// 글꼴: Pretendard GOV(OFL), 쓰는 글자만 내려받는 분할본을 직접 서빙한다(외부 CDN 없음).
+import "pretendard-gov/dist/web/variable/pretendardvariable-gov-dynamic-subset.css";
 import "./theme/tokens.css";
 import "./theme/base.css";
 import { DeviceGate } from "./components/DeviceGate";
@@ -21,6 +23,20 @@ function Home() {
       <Link className="card" to="/board">교무실 공용 화면 (호출 알림)</Link>
       <Link className="card" to="/admin">관리자 · 자리 배치, 명단, 기기 등록</Link>
     </main>
+  );
+}
+
+/** 관리 화면: 관리자 기기 또는 관리자 권한을 받은 선생님의 기기(서버가 /me의 can_admin으로 알려 줌). */
+function AdminGate({ children }: { children: () => React.ReactNode }) {
+  return (
+    <DeviceGate
+      kinds={["admin"]}
+      allow={(me) => me.can_admin === true}
+      title="관리자"
+      hint="관리자 CLI에서 'pair-code admin'으로 발급한 코드를 넣으세요. 관리자 권한을 받은 선생님은 교사 화면으로 등록한 기기에서 바로 열립니다."
+    >
+      {children}
+    </DeviceGate>
   );
 }
 
@@ -52,30 +68,9 @@ function App() {
           </DeviceGate>
         }
       />
-      <Route
-        path="/admin"
-        element={
-          <DeviceGate kinds={["admin"]} title="관리자" hint="관리자 CLI에서 'pair-code admin'으로 발급한 코드를 넣으세요.">
-            {() => <AdminLayoutPage />}
-          </DeviceGate>
-        }
-      />
-      <Route
-        path="/admin/roster"
-        element={
-          <DeviceGate kinds={["admin"]} title="관리자" hint="관리자 CLI에서 'pair-code admin'으로 발급한 코드를 넣으세요.">
-            {() => <AdminRosterPage />}
-          </DeviceGate>
-        }
-      />
-      <Route
-        path="/admin/devices"
-        element={
-          <DeviceGate kinds={["admin"]} title="관리자" hint="관리자 CLI에서 'pair-code admin'으로 발급한 코드를 넣으세요.">
-            {() => <AdminDevicesPage />}
-          </DeviceGate>
-        }
-      />
+      <Route path="/admin" element={<AdminGate>{() => <AdminLayoutPage />}</AdminGate>} />
+      <Route path="/admin/roster" element={<AdminGate>{() => <AdminRosterPage />}</AdminGate>} />
+      <Route path="/admin/devices" element={<AdminGate>{() => <AdminDevicesPage />}</AdminGate>} />
       <Route path="*" element={<Home />} />
     </Routes>
   );

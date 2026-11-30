@@ -51,8 +51,32 @@ export function ttsSupported(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 }
 
+// 더 자연스러운 음성을 먼저 고른다. 기기마다 있는 음성이 달라서 이름으로 점수를 매긴다.
+// Edge의 "Online (Natural)" 음성과 Chrome의 "Google 한국의"는 신경망 음성이라 가장 자연스럽다.
+const VOICE_RANK: [RegExp, number][] = [
+  [/natural|neural/i, 50],
+  [/online/i, 30],
+  [/google/i, 25],
+  [/yuna|유나|sunhi|선희|injoon|인준|hyunsu|seoyeon|jimin/i, 15],
+  [/premium|enhanced|고품질/i, 10],
+  [/compact|espeak/i, -40],
+];
+
+function voiceScore(v: SpeechSynthesisVoice): number {
+  let s = 0;
+  for (const [re, n] of VOICE_RANK) if (re.test(v.name)) s += n;
+  if (v.lang.toLowerCase() === "ko-kr") s += 2;
+  return s;
+}
+
 function koreanVoice(): SpeechSynthesisVoice | undefined {
-  return window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("ko"));
+  const ko = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("ko"));
+  return ko.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
+}
+
+/** 지금 쓰는 음성 이름(화면 안내용). */
+export function voiceName(): string | null {
+  return ttsSupported() ? koreanVoice()?.name ?? null : null;
 }
 
 /** 한국어 음성이 있는지. 목록이 늦게 오는 브라우저가 있어 최대 1.5초 기다린다. */
@@ -68,12 +92,15 @@ export async function hasKoreanVoice(): Promise<boolean> {
 
 export function speak(text: string): boolean {
   if (!ttsSupported()) return false;
+  const synth = window.speechSynthesis;
+  // 쌓여 있던 안내를 지우고 이번 것만 한 번 읽는다.
+  synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ko-KR";
   const v = koreanVoice();
   if (v) u.voice = v;
-  u.rate = 0.9;
-  window.speechSynthesis.speak(u);
+  u.rate = v && voiceScore(v) >= 25 ? 1 : 0.9;
+  synth.speak(u);
   return true;
 }
 

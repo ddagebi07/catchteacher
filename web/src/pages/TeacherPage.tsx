@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
@@ -48,6 +49,7 @@ export function TeacherPage({ me }: { me: Me }) {
     <main className="page">
       <div className="topbar">
         <h1>{tName(me.teacher?.name)}</h1>
+        {me.can_admin && <Link className="btn" to="/admin">관리</Link>}
         {t && <StatusBadge t={t} />}
       </div>
       <div className="stack">

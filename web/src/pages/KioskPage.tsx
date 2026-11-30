@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, StatusBadge, elapsed, noteText, statusView, tName, useClock } from "../components/common";
+import { ConnBanner, Sheet, clockText, StatusBadge, elapsed, noteText, statusView, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
 // 복도 단말기(PLAN 6.0.1 /kiosk): 현황 → 교사 선택 → 용건 → 학번 → 결과. 30초 무조작이면 처음으로.
 const IDLE_RESET_MS = 30_000;
-const RESULT_SHOW_MS = 12_000;
+const RESULT_SHOW_MS = 5_000;
 
 type Step =
   | { k: "home" }
@@ -49,7 +49,7 @@ export function KioskPage() {
     };
   }, []);
 
-  // 결과 화면은 잠시 뒤 처음으로
+  // 결과 화면은 5초 뒤 자동으로 닫는다(하단 막대가 차오름)
   useEffect(() => {
     if (step.k !== "result") return;
     const t = window.setTimeout(() => setStep({ k: "home" }), RESULT_SHOW_MS);
@@ -113,7 +113,7 @@ export function KioskPage() {
 
 function Clock() {
   const now = useClock(10_000);
-  return <span className="muted">{now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>;
+  return <span className="muted">{clockText(now)}</span>;
 }
 
 function KioskSheet({
@@ -183,7 +183,10 @@ function KioskSheet({
         {RESULT_LABEL[step.call.status]}
       </div>
       {ok && <p className="muted">교무실 앞에서 기다려 주세요.</p>}
-      <button className="btn primary block" onClick={home}>처음으로</button>
+      <button className="btn primary block" onClick={home}>닫기</button>
+      <div className="kiosk-autoclose" aria-hidden="true">
+        <span style={{ animationDuration: `${RESULT_SHOW_MS}ms` }} />
+      </div>
     </div>
   );
 }
@@ -232,9 +235,9 @@ function IdStep({
     <div className="stack">
       {header}
       <h2>학번 5자리를 눌러 주세요</h2>
-      <div className="kiosk-id" aria-live="polite" aria-label={`${id.length}자리 입력됨`}>
+      <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
         {Array.from({ length: 5 }, (_, i) => (
-          <span key={i} className={i < id.length ? "on" : ""}>{i < id.length ? (i < 2 ? id[i] : "●") : ""}</span>
+          <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>
         ))}
       </div>
       <div className="keypad">

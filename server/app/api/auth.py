@@ -21,7 +21,7 @@ from app import clock
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Device
+from app.models import Device, Teacher
 from app.security import hash_secret
 
 COOKIE_NAME = "__Host-device"
@@ -137,6 +137,33 @@ def require(*kinds: str) -> Callable[..., Auth]:
             raise ApiError(401, "unauthorized", "등록된 기기가 아닙니다. 다시 등록해 주세요.")
         if auth.kind not in allowed:
             raise ApiError(403, "forbidden", "이 기기에서는 할 수 없는 작업입니다.")
+        return auth
+
+    return dep
+
+
+# 관리자 권한을 받은 선생님이 관리 화면을 쓸 수 있는 기기(트레이 프로그램은 제외).
+ADMIN_TEACHER_KINDS = ("teacher_web", "teacher_app")
+
+
+def can_admin(db: Session, device: Device) -> bool:
+    """관리자 기기이거나, 관리자 권한을 받은 활성 선생님의 웹·앱 기기."""
+    if device.kind in ADMIN_KINDS:
+        return True
+    if device.kind in ADMIN_TEACHER_KINDS and device.teacher_id is not None:
+        t = db.get(Teacher, device.teacher_id)
+        return bool(t and t.active and t.is_admin)
+    return False
+
+
+def require_admin() -> Callable[..., Auth]:
+    """관리 화면 API의 의존성. 권한은 요청마다 DB에서 다시 확인한다(권한을 빼면 바로 막힘)."""
+
+    def dep(auth: Auth | None = Depends(optional_auth), db: Session = Depends(get_session)) -> Auth:
+        if auth is None:
+            raise ApiError(401, "unauthorized", "등록된 기기가 아닙니다. 다시 등록해 주세요.")
+        if not can_admin(db, auth.device):
+            raise ApiError(403, "forbidden", "관리자 권한이 없습니다.")
         return auth
 
     return dep

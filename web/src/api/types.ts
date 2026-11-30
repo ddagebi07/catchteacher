@@ -12,6 +12,7 @@ export interface Me {
   student_id?: string | null;
   teacher?: { id: number; name: string; office_id: number } | null;
   office?: { id: number; name: string } | null;
+  can_admin?: boolean;
 }
 
 export interface Office { id: number; name: string }

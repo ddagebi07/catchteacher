@@ -99,3 +99,34 @@ def test_office_with_teachers_cannot_be_turned_off(world, bare_client):
     assert row["active"] is False and row["name"] == "빈교무실2"
     assert bare_client.post("/api/admin/teachers", json={"name": "누구", "office_id": empty},
                             headers=h).json()["error"]["code"] == "office_inactive"
+
+
+def test_teacher_admin_right(world, bare_client):
+    """특정 선생님에게 관리자 권한(사용자 지시 2026-12-01): 웹·앱 기기만, 권한을 빼면 바로 막힌다."""
+    w = world
+    t1 = w["t1"].id
+    assert bare_client.get("/api/me", headers=w["teacher1"]).json()["can_admin"] is False
+    assert bare_client.get("/api/admin/roster", headers=w["teacher1"]).status_code == 403
+    # 선생님은 스스로 권한을 줄 수 없다
+    r = bare_client.patch(f"/api/admin/teachers/{t1}", json={"is_admin": True}, headers=w["teacher1"])
+    assert r.status_code == 403
+
+    r = bare_client.patch(f"/api/admin/teachers/{t1}", json={"is_admin": True}, headers=w["admin"])
+    assert r.status_code == 200 and _teacher(r, "예시교사1")["is_admin"] is True
+    assert bare_client.get("/api/me", headers=w["teacher1"]).json()["can_admin"] is True
+    assert bare_client.get("/api/admin/roster", headers=w["teacher1"]).status_code == 200
+    assert bare_client.get("/api/admin/devices", headers=w["teacher1"]).status_code == 200
+    assert bare_client.get("/api/admin/teachers", headers=w["teacher1"]).status_code == 200
+    # 트레이 프로그램(teacher_agent)과 다른 선생님 기기는 여전히 안 된다
+    assert bare_client.get("/api/admin/roster", headers=w["teacher1b"]).status_code == 403
+    assert bare_client.get("/api/admin/roster", headers=w["teacher2"]).status_code == 403
+    # 관리자 기기는 can_admin
+    assert bare_client.get("/api/me", headers=w["admin"]).json()["can_admin"] is True
+
+    # 권한을 빼면 다음 요청부터 막힌다
+    bare_client.patch(f"/api/admin/teachers/{t1}", json={"is_admin": False}, headers=w["admin"])
+    assert bare_client.get("/api/admin/roster", headers=w["teacher1"]).status_code == 403
+    # 꺼진 선생님은 권한이 있어도 못 쓴다
+    bare_client.patch(f"/api/admin/teachers/{t1}", json={"is_admin": True}, headers=w["admin"])
+    bare_client.patch(f"/api/admin/teachers/{t1}", json={"active": False}, headers=w["admin"])
+    assert bare_client.get("/api/admin/roster", headers=w["teacher1"]).status_code == 403

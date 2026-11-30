@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.api.auth import ADMIN_KINDS, Auth, require
+from app.api.auth import Auth, require_admin
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
@@ -26,7 +26,7 @@ from app.services import audit
 from app.services.devices import issue_pair_code, revoke_device
 
 router = APIRouter(prefix="/admin", tags=["기기(관리자)"])
-ADMIN = require(*ADMIN_KINDS)
+ADMIN = require_admin()
 
 TARGET_KIND = {"teacher": "teacher", "kiosk": "kiosk", "board": "board", "monitor": "office_monitor", "admin": "admin"}
 

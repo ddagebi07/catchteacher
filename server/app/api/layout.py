@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import ADMIN_KINDS, Auth, require
+from app.api.auth import Auth, require, require_admin
 from app.db import get_session, queue_event
 from app.errors import ApiError
 from app.models import Office, Seat, Teacher
@@ -14,7 +14,7 @@ from app.schemas import AdminTeacherOut, DeskSize, LayoutIn, LayoutOut, SeatOut
 from app.services import audit, events
 
 router = APIRouter(tags=["자리 배치"])
-ADMIN = require(*ADMIN_KINDS)
+ADMIN = require_admin()
 
 
 # 교사 책상 크기는 고정(사용자 지시 2026-11-30). 배치도는 16:10이라 같은 화면 길이도 세로 단위가 1.6배다.

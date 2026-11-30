@@ -8,11 +8,14 @@ import type { DeviceKind, Me } from "../api/types";
  */
 export function DeviceGate({
   kinds,
+  allow,
   title,
   hint,
   children,
 }: {
   kinds: DeviceKind[];
+  /** kinds 밖의 기기라도 들여보낼 조건(예: 관리자 권한을 받은 선생님). */
+  allow?: (me: Me) => boolean;
   title: string;
   hint: string;
   children: (me: Me) => ReactNode;
@@ -39,7 +42,7 @@ export function DeviceGate({
   }, [load]);
 
   if (me === undefined) return <div className="page muted">불러오는 중…</div>;
-  if (me && kinds.includes(me.device_kind)) return <>{children(me)}</>;
+  if (me && (kinds.includes(me.device_kind) || allow?.(me))) return <>{children(me)}</>;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

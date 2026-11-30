@@ -1,14 +1,32 @@
-/* 멀리서 읽도록 화면 폭에 비례하는 글씨. */
-.board-page { min-height: 100vh; padding: 2vw 3vw; display: flex; flex-direction: column; gap: 1.5vw; }
+/* 멀리서 읽도록 화면 크기에 비례하는 글씨. 화면 하나에 전부 들어가고 스크롤하지 않는다. */
+.board-page {
+  height: 100vh; height: 100dvh; overflow: hidden;
+  padding: 1.6vmin 2.4vmin; display: flex; flex-direction: column; gap: 1.2vmin;
+}
 .board-page.flash { animation: board-flash 0.5s ease-in-out 6 alternate; }
 @keyframes board-flash { from { background: var(--bg); } to { background: var(--primary-tint); } }
-.board-head { display: flex; justify-content: space-between; align-items: baseline; }
-.board-head h1 { font-size: 3.2vw; }
-.board-clock { font-size: 4vw; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
-.board-unlock { font-size: 2vw; min-height: 6vw; }
-.board-calls { display: flex; flex-direction: column; gap: 1.2vw; }
-.board-call { background: var(--primary); color: var(--on-primary); border-radius: var(--radius-card); padding: 2vw 2.5vw; }
-.board-call-teacher { font-size: 5vw; font-weight: 700; line-height: 1.15; }
-.board-call-detail { font-size: 2.6vw; opacity: 0.95; margin-top: 0.6vw; }
-.board-page .banner { font-size: 2vw; }
-.board-test { align-self: flex-end; margin-top: auto; }
+.board-head { display: flex; align-items: center; gap: 2vmin; flex: none; }
+.board-head h1 { font-size: max(var(--text-lg), 4.6vmin); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-clock { font-size: max(var(--text-xl), 6vmin); font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.board-test { min-height: 0; padding: 0.8vmin 1.6vmin; font-size: max(12px, 1.8vmin); color: var(--text-secondary); }
+.board-unlock { font-size: max(var(--text-md), 2.8vmin); min-height: max(var(--touch-min), 7vmin); flex: none; }
+.board-page .banner { font-size: max(var(--text-sm), 2.4vmin); flex: none; }
+
+/* 호출 카드: 개수에 따라 칸을 나눠 남은 공간을 채운다 */
+.board-calls { flex: 1 1 0; min-height: 0; display: grid; gap: 1.2vmin; grid-auto-rows: 1fr; --cs: 1; }
+.board-calls.n2 { --cs: 0.85; }
+.board-calls.n3 { --cs: 0.7; }
+.board-calls.n4 { grid-template-columns: 1fr 1fr; --cs: 0.65; }
+.board-calls.n5, .board-calls.n6 { grid-template-columns: 1fr 1fr; --cs: 0.55; }
+.board-calls.n7, .board-calls.n8, .board-calls.n9 { grid-template-columns: repeat(3, 1fr); --cs: 0.42; }
+.board-call {
+  min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
+  background: var(--primary); color: var(--on-primary); border-radius: var(--radius-card); padding: 1.6vmin 2.4vmin;
+}
+.board-call-teacher { font-size: calc(11vmin * var(--cs)); font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-call-detail { font-size: calc(5.2vmin * var(--cs)); opacity: 0.95; margin-top: 0.6vmin; }
+@media (max-aspect-ratio: 1/1) {
+  /* 세로 화면(휴대폰)에서는 한 줄씩 */
+  .board-calls.n4, .board-calls.n5, .board-calls.n6 { grid-template-columns: 1fr; --cs: 0.5; }
+  .board-calls.n7, .board-calls.n8, .board-calls.n9 { grid-template-columns: 1fr 1fr; --cs: 0.4; }
+}
