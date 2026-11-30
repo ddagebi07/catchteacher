@@ -73,6 +73,8 @@ class Teacher(Base):
     unresponsive: Mapped[bool] = mapped_column(Boolean, default=False)
     missed_streak: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 관리자 권한(사용자 지시 2026-12-01): 이 선생님의 웹·앱 기기로 /admin 화면을 쓸 수 있다.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Student(Base):

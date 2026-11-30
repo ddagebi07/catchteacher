@@ -1,0 +1,98 @@
+"""시간표·근무 시간 계산(PLAN 3.1). 학교 시각(Asia/Seoul) 기준.
+
+- 근무일: 달력의 holiday는 쉬는 날, use_weekday는 주말이어도 근무일이며 그 요일의 시간표를 쓴다. 그 밖에는 월~금.
+- 교시 판정: 시작 포함, 종료 제외.
+- 수동 전환 만료(경계): 지금 이후 가장 가까운 교시 시작·종료 또는 근무 시작·종료 시각. 없으면 그날 23:59:59.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import clock
+from app.models import CalendarDay, Period, TimetableEntry
+
+
+@dataclass(frozen=True)
+class DayInfo:
+    workday: bool
+    weekday: int  # 시간표에 쓸 요일(1=월 … 7=일)
+    holiday: bool = False
+
+
+def _hhmm(v: str) -> time:
+    h, m = v.split(":")
+    return time(int(h), int(m))
+
+
+def day_info(db: Session, d: date) -> DayInfo:
+    cal = db.get(CalendarDay, d)
+    if cal is not None and cal.type == "holiday":
+        return DayInfo(workday=False, weekday=d.isoweekday(), holiday=True)
+    if cal is not None and cal.type == "use_weekday" and cal.use_weekday:
+        return DayInfo(workday=True, weekday=cal.use_weekday)
+    return DayInfo(workday=d.isoweekday() <= 5, weekday=d.isoweekday())
+
+
+def periods_of(db: Session, weekday: int) -> list[Period]:
+    return list(db.scalars(select(Period).where(Period.weekday == weekday).order_by(Period.start_time)).all())
+
+
+def current_period(periods: list[Period], t: time) -> Period | None:
+    for p in periods:
+        if p.start_time <= t < p.end_time:
+            return p
+    return None
+
+
+@dataclass(frozen=True)
+class Context:
+    """한 시각의 학교 상황. 교사마다 다른 것은 수업 여부뿐이라 한 번 계산해 여러 교사에 쓴다."""
+
+    in_hours: bool
+    weekday: int
+    period: Period | None
+
+
+def context(db: Session, now: datetime, work_start: str, work_end: str) -> Context:
+    local = now.astimezone(clock.TZ)
+    info = day_info(db, local.date())
+    t = local.time()
+    in_hours = info.workday and _hhmm(work_start) <= t < _hhmm(work_end)
+    period = current_period(periods_of(db, info.weekday), t) if info.workday else None
+    return Context(in_hours=in_hours, weekday=info.weekday, period=period)
+
+
+def teaching_ids(db: Session, ctx: Context) -> set[int]:
+    """지금 수업 교시인 교사 id."""
+    if ctx.period is None or ctx.period.kind != "class":
+        return set()
+    return set(
+        db.scalars(
+            select(TimetableEntry.teacher_id).where(
+                TimetableEntry.weekday == ctx.weekday, TimetableEntry.period_no == ctx.period.period_no
+            )
+        ).all()
+    )
+
+
+def next_boundary(db: Session, now: datetime, work_start: str, work_end: str) -> datetime:
+    """now 이후 가장 가까운 경계(UTC). 없으면 그날 23:59:59(서울)."""
+    local = now.astimezone(clock.TZ)
+    d = local.date()
+    info = day_info(db, d)
+    times = {_hhmm(work_start), _hhmm(work_end)} if info.workday else set()
+    if info.workday:
+        for p in periods_of(db, info.weekday):
+            times.update((p.start_time, p.end_time))
+    t = local.time()
+    later = sorted(x for x in times if x > t)
+    target = datetime.combine(d, later[0], tzinfo=clock.TZ) if later else (
+        datetime.combine(d, time(0, 0), tzinfo=clock.TZ) + timedelta(days=1, seconds=-1)
+    )
+    out = target.astimezone(UTC)
+    return out if out > now else now + timedelta(seconds=1)

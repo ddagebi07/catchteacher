@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     BOARD_TTS_MODE: Literal["unanswered", "immediate", "unreachable", "off"] = "unanswered"
     BOARD_TTS_DELAY_S: int = Field(60, ge=1)
     BOARD_TTS_REPEAT: int = Field(1, ge=1, le=10)
+    # 음성 안내를 만드는 곳(사용자 선택 2026-12-01). browser: 화면의 브라우저 음성 / polly: 서버가 AWS Polly로 만든 음성
+    # polly는 EC2 인스턴스 역할에 polly:SynthesizeSpeech 권한이 있어야 한다. 실패하면 화면이 브라우저 음성으로 넘어간다.
+    TTS_ENGINE: Literal["browser", "polly"] = "browser"
+    POLLY_REGION: str = "ap-northeast-2"
+    POLLY_VOICE: str = "Seoyeon"
+    POLLY_ENGINE: Literal["neural", "standard", "generative"] = "neural"
     TEACHER_PENDING_MAX: int = 5
     SLOT_MINUTES: int = 10
     BOOKING_CLOSE_MIN: int = 30

@@ -21,7 +21,7 @@ export const tName = (name: string | undefined | null) => (name ? `${name}T` : "
 export function noteText(t: Pick<TeacherStatus, "note" | "note_until">): string {
   if (!t.note) return "";
   if (!t.note_until) return t.note;
-  const until = new Date(t.note_until).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+  const until = new Date(t.note_until).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
   return `${t.note} · ${until}까지`;
 }
 
@@ -65,7 +65,12 @@ export function elapsed(fromIso: string, now: Date) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** 화면 시계. 항상 24시간제, 학교 시각(서울). */
+export function clockText(d: Date) {
+  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
+}
+
 export function hhmm(iso: string) {
   // 학교 시각(서울)으로. 기기 시간대 설정이 틀려도 같게 보인다.
-  return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+  return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 }

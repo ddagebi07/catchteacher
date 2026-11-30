@@ -25,7 +25,7 @@ const KIND_LABEL: Record<string, string> = {
   board: "교무실 공용 화면", office_monitor: "교무실 모니터", student_web: "학생 웹", admin: "관리자",
 };
 const fmt = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" }) : "-";
+  iso ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" }) : "-";
 
 export function AdminDevicesPage() {
   const [roster, setRoster] = useState<Roster | null>(null);

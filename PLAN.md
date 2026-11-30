@@ -41,7 +41,7 @@
 | `KIOSK_MANUAL_ID_ENABLED` | `true` | 학번 직접 입력 |
 
 ### 0.3 범위 밖 (만들지 않는다)
-비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI). 예외: 교무실 자리 배치 편집(`/admin`, 2026-11-30)과 교무실·선생님 명단 관리(`/admin/roster`)와 기기 등록 코드 발급·기기 폐기(`/admin/devices`, 둘 다 2026-12-01)는 웹으로 둔다(사용자 지시).
+비밀번호 계정, 외부 로그인(Stucare 로그인 포함), 문자·알림톡, 채팅, 위치 추적(GPS, BSSID), 상담 내용 기록, 웹 관리자 화면(관리는 CLI). 예외: 교무실 자리 배치 편집(`/admin`, 2026-11-30)과 교무실·선생님 명단 관리(`/admin/roster`)와 기기 등록 코드 발급·기기 폐기(`/admin/devices`)와 시간표·교시·학사일정 CSV 올리기·내려받기(`/admin/schedule`, 모두 2026-12-01)는 웹으로 둔다(사용자 지시). 관리자 권한을 받은 선생님(`teachers.is_admin`)은 자기 교사 화면 기기(웹·앱)로 관리 화면을 쓴다.
 
 ## 1. 아키텍처
 
@@ -101,7 +101,7 @@ teacher-call/
 | 테이블 | 컬럼 |
 | --- | --- |
 | offices | id, name(unique), active |
-| teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active |
+| teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active, is_admin(bool, 관리자 권한) |
 | students | student_id(PK, 학번), blocked(bool), created_at |
 | devices | id, kind(`teacher_agent`,`teacher_web`,`teacher_app`,`student_web`,`office_monitor`,`kiosk`,`board`,`admin`), token_hash(unique), teacher_id?, student_id?, office_id?, label, created_at, last_seen_at, revoked_at? |
 | seats | id, office_id, teacher_id?(교무실 안에서 유일), label, x, y, w, h(배치도 0~1000 단위), rot(0/90/180/270). 교사 책상은 크기 고정(서버가 rot로 w·h를 정함), 이름표 상자(출입문·창문)는 크기 자유·회전 없음 |
@@ -137,13 +137,15 @@ teacher-call/
 | 1 | 유효한 재실 override | override 값 | manual |
 | 2 | 휴일, 주말, 근무 시간 밖 | AWAY | hours |
 | 3 | 지금이 해당 교사의 수업 교시 | IN_CLASS | schedule |
-| 4 | 신호 없음, 마지막 신호 90초 초과, suspended, locked | AWAY | agent |
+| 4a | 노트북 신호를 한 번도 보낸 적 없음(트레이 앱을 안 씀) | PRESENT | schedule |
+| 4 | 마지막 신호 90초 초과, suspended, locked | AWAY | agent |
 | 5 | idle_seconds ≥ 900 | AWAY | agent |
 | 6 | 그 밖 | PRESENT | agent |
 
 상태 값: `PRESENT`(재실), `IN_CLASS`(수업 중), `AWAY`(부재). 호출 가능 여부(Free / 방해 금지)는 재실과 별개의 값이며 3.1.1에서 정한다. 방해 금지를 켜도 재실 자동 판정은 계속된다.
 
-- override 만료: 설정 시각 이후 가장 가까운 교시 시작 또는 종료 시각. 남은 경계가 없으면 그날 23:59:59.
+- 4a는 2026-12-01 사용자 지시("시간표에 맞추어 자동으로 재실/부재")로 넣었다. 트레이 앱이 없는 선생님은 근무 시간의 수업 아닌 칸에서 재실이다. 트레이 앱이 신호를 보내기 시작하면 4~6을 쓴다.
+- override 만료: 설정 시각 이후 가장 가까운 교시 시작·종료 또는 근무 시작·종료(`WORK_START`, `WORK_END`) 시각. 남은 경계가 없으면 그날 23:59:59. 교사 화면의 "시간표대로"가 AUTO다.
 - 노트북이 잠금 해제 상태에서 lock 또는 suspend로 **바뀌는 순간** `PRESENT` override만 지운다. 자리를 뜬 교사가 재실로 남지 않게 하기 위해서다. 이미 잠긴 상태에서 휴대폰으로 설정한 재실은 유지한다.
 - `calendar_days`의 `use_weekday` 날짜는 주말이어도 근무일이며, 지정한 요일의 시간표를 쓴다.
 - 재실의 `AUTO` 선택은 재실 override 삭제다.
@@ -254,6 +256,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 - 예약 `note`는 해당 교사와 해당 학생만 본다. 입력칸에 "민감한 내용은 적지 마세요"를 표시한다.
 - 로그에는 학번을 `12***`처럼 가린다. 토큰, 코드, note는 로그에 남기지 않는다.
 - `cli purge --before YYYY-MM-DD`: 호출, 전달, 예약, 감사 기록 삭제.
+- `TTS_ENGINE=polly`이면 교사 이름과 학번이 든 안내 문장이 AWS Polly(같은 AWS 계정, 서울 리전)로 간다. 결과 음성은 저장하지 않는다.
 - 한계: 학번만으로는 본인임을 확인할 수 없다(4.2).
 
 ## 5. API
@@ -349,12 +352,14 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /teacher/schedule | 교사 | 요일×교시 격자. 칸을 눌러 Free/방해 금지 전환, 수업 칸은 잠금, 저장 즉시 반영 |
 | /teacher/appointments | 교사 | 승인, 거절, 시간대 관리, 자동 승인 |
 | /teacher/pair | 교사 | 휴대폰 등록, 홈 화면 추가 안내, 알림 허용 버튼 |
-| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 가려서 표시. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
-| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 일 공 이 공삼 학생이 복도에 있습니다"를 브라우저 음성(TTS)으로 읽음(학번 앞 세 자리는 한 자리씩, 4·5번째는 붙여서). 조건은 `BOARD_TTS_MODE`(기본: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번. `BOARD_TTS_DELAY_S`=60, `BOARD_TTS_REPEAT`=1) |
+| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 다섯 자리 모두 보임(2026-12-01 사용자 지시). 결과 창은 5초 뒤 저절로 닫히고 아래 막대가 차오름. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
+| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 어떤 화면 크기에서도 스크롤 없이 한 화면에 맞춤(배치도는 비율 유지, 글자는 배치도 폭에 비례). 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 일 공 이 공삼 학생이 복도에 있습니다"를 음성으로 읽음(학번 앞 세 자리는 한 자리씩, 4·5번째는 붙여서). 조건은 `BOARD_TTS_MODE`(기본: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번. `BOARD_TTS_DELAY_S`=60, `BOARD_TTS_REPEAT`=1). 화면은 호출 하나에 한 번만 읽고, 음성은 `TTS_ENGINE`으로 고름: `polly`면 서버가 AWS Polly 신경망 음성(Seoyeon)으로 mp3를 만들어 보내고(`GET /api/board/tts/calls/{id}`, 저장·로그 없음, 사용자 선택 2026-12-01), 실패하거나 `browser`면 기기에 있는 음성 가운데 더 자연스러운 것(신경망·온라인 음성)으로 읽음 |
 | /admin/devices | 관리자 | 등록 코드 발급(선생님·복도·교무실 공용·관리자), 코드는 한 번만 보여 줌(저장·로그 없음, 캐시 금지). 기기 목록과 폐기(자기 기기는 불가) |
-| /admin/roster | 관리자 | 교무실·선생님 추가, 이름 바꾸기, 교무실 옮기기, 끄기·켜기(지우지 않음). 활성 선생님 이름은 서로 달라야 함. 끄거나 옮기면 자리 배치에서 빠지고 기다리는 호출은 UNAVAILABLE |
+| /admin/schedule | 관리자 | 선생님 시간표·교시·학사일정 CSV 내려받기와 올리기(형식은 10장). 올리면 추가·변경·삭제 미리 보기 후 "반영". 엑셀 CSV(CP949)도 받음. 반영하면 재실을 바로 다시 계산 |
+| /admin/roster | 관리자 | 선생님에게 관리자 권한 주기·빼기, 교무실·선생님 추가, 이름 바꾸기, 교무실 옮기기, 끄기·켜기(지우지 않음). 활성 선생님 이름은 서로 달라야 함. 끄거나 옮기면 자리 배치에서 빠지고 기다리는 호출은 UNAVAILABLE |
 | /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기, 교사 책상은 크기 고정·90도 회전(의자 쪽 표시), 이름표 상자는 크기 바꾸기, 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
 
+- 시각은 모든 화면에서 24시간제(예: 13:05). 글꼴은 Pretendard GOV(분할본을 서버가 직접 제공).
 - 모든 화면에서 선생님 이름은 이름 뒤에 "T"를 붙여 보인다(예: 김철수T, 2026-12-01 사용자 지시). 음성 안내는 "○○ 선생님"으로 읽는다.
 - 1280×800(복도 단말기)에서 스크롤 없이 주요 동작이 가능해야 한다.
 - 30명 교무실도 읽히도록 교사 목록은 격자 배치와 상태 필터를 쓴다.
@@ -468,6 +473,7 @@ calendar.csv    date,type,use_weekday             예) 2027-03-02,use_weekday,1
 - 동명이인은 가져오기를 중단하고 알린다.
 - 가져오기는 `--dry-run`에서 추가·변경·삭제 목록을 보여 주고, 전체가 유효할 때만 한 트랜잭션으로 반영한다.
 - 실제 교사 명단과 시간표는 git에 넣지 않는다.
+- periods, timetable, calendar는 관리자 웹 `/admin/schedule`에서도 같은 형식으로 올리고 내려받는다(2026-12-01). 교무실·선생님 명단은 CSV로 올리면 빠진 사람이 꺼지므로 웹에서는 `/admin/roster` 화면으로만 고친다.
 
 ```
 python -m app.cli init-db
@@ -495,6 +501,7 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 - 경로: 코드 `/opt/teachercall`, DB `/var/lib/teachercall`, 비밀값 `/etc/teachercall/env`(권한 600).
 - 서버는 `127.0.0.1:8000`, 전용 사용자, systemd 보안 옵션(`NoNewPrivileges`, `ProtectSystem=strict`, `ReadWritePaths`).
 - Caddy: `/api/*`는 프록시(`/api/stream`은 `flush_interval -1`), 나머지는 웹 정적 파일과 SPA fallback.
+- 자동 업데이트(2026-12-01 사용자 지시): `teachercall-update.timer`가 10분마다 `TC_AUTO_UPDATE_REF`(기본 `main`)를 확인해, 설치된 커밋보다 앞선 커밋이면 DB를 백업하고 그 커밋의 `install.sh`로 설치한다. 뒤에 있거나 갈라진 커밋은 설치하지 않는다. 실패하면 백업으로 DB를 되돌리고 이전 커밋을 다시 설치하며, 실패한 커밋은 다시 시도하지 않는다. `main`을 따르므로 PR을 합치는 것이 곧 배포 승인이다.
 - 웹은 개발 PC에서 빌드해 결과물만 올린다(1GB 메모리).
 - 필수 비밀값(VAPID 개인키 등)이 없으면 서버가 시작에 실패해야 한다. 코드에 기본 비밀값을 두지 않는다.
 - 백업: 매일 `sqlite3 .backup`, 14일 보관. 같은 디스크 밖(S3 또는 스냅샷)에도 보관. 복원을 한 번 시험한다.

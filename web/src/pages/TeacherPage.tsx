@@ -1,7 +1,8 @@
+import { Link } from "react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, post, put } from "../api/client";
+import { ApiError, get, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me } from "../api/types";
+import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me, type MyPresence } from "../api/types";
 import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, tName, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
@@ -44,10 +45,20 @@ export function TeacherPage({ me }: { me: Me }) {
   };
 
   const t = snap?.teacher;
+  // 재실이 어디서 정해졌는지(시간표·직접)와 직접 바꾼 값이 끝나는 시각. 상태가 바뀔 때마다 다시 읽는다.
+  const [pres, setPres] = useState<MyPresence | null>(null);
+  useEffect(() => {
+    get<MyPresence>("/teacher/presence").then(setPres).catch(() => {});
+  }, [snap]);
+  const manual = pres?.source === "manual";
+  const presenceAct = (status: "AUTO" | "PRESENT" | "AWAY") =>
+    act(async () => setPres(await put<MyPresence>("/teacher/presence", { status })));
+
   return (
     <main className="page">
       <div className="topbar">
         <h1>{tName(me.teacher?.name)}</h1>
+        {me.can_admin && <Link className="btn" to="/admin">관리</Link>}
         {t && <StatusBadge t={t} />}
       </div>
       <div className="stack">
@@ -62,11 +73,13 @@ export function TeacherPage({ me }: { me: Me }) {
         <section className="card stack" aria-label="내 상태">
           <h2>재실</h2>
           <div className="seg" role="group" aria-label="재실 전환">
-            <button className="on-success" aria-pressed={t?.status === "PRESENT"} disabled={busy}
-              onClick={() => act(() => put("/teacher/presence", { status: "PRESENT" }))}>재실</button>
-            <button aria-pressed={t?.status === "AWAY"} disabled={busy}
-              onClick={() => act(() => put("/teacher/presence", { status: "AWAY" }))}>부재</button>
+            <button aria-pressed={!!pres && !manual} disabled={busy} onClick={() => presenceAct("AUTO")}>시간표대로</button>
+            <button className="on-success" aria-pressed={manual && pres?.status === "PRESENT"} disabled={busy}
+              onClick={() => presenceAct("PRESENT")}>재실</button>
+            <button aria-pressed={manual && pres?.status === "AWAY"} disabled={busy}
+              onClick={() => presenceAct("AWAY")}>부재</button>
           </div>
+          {pres && <p className="muted">{presenceHint(pres)}</p>}
           <h2>호출 받기</h2>
           <div className="seg" role="group" aria-label="호출 받기 전환">
             <button className="on-success" aria-pressed={t?.call_mode === "FREE"} disabled={busy}
@@ -108,6 +121,19 @@ export function TeacherPage({ me }: { me: Me }) {
       </div>
     </main>
   );
+}
+
+const STATUS_KO = { PRESENT: "재실", IN_CLASS: "수업 중", AWAY: "부재" } as const;
+
+function presenceHint(p: MyPresence): string {
+  const now = STATUS_KO[p.status];
+  if (p.source === "manual") {
+    const until = p.presence_expires_at ? hhmm(p.presence_expires_at) : "";
+    return `직접 '${now}'(으)로 바꿨어요. ${until ? `${until}에 ` : ""}시간표대로 돌아갑니다.`;
+  }
+  if (p.source === "hours") return `지금은 근무 시간이 아니라서 '${now}'로 보여요.`;
+  if (p.status === "IN_CLASS") return "시간표상 수업 중이라 '수업 중'으로 보여요. 호출을 받으려면 '재실'을 누르세요.";
+  return `시간표대로 '${now}'로 보여요. 수업 시간에는 자동으로 '수업 중'이 됩니다.`;
 }
 
 function PendingRow({

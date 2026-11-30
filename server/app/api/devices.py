@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import (
     STUDENT_KINDS,
     Auth,
+    can_admin,
     client_ip,
     not_implemented,
     reject_foreign_origin,
@@ -72,6 +73,7 @@ def me(auth: Auth = Depends(require()), db: Session = Depends(get_session)) -> M
         shared=d.shared,
         expires_at=d.expires_at,
         student_id=d.student_id,
+        can_admin=can_admin(db, d),
     )
     if d.teacher_id is not None:
         t = db.get(Teacher, d.teacher_id)

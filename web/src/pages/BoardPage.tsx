@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL } from "../api/types";
-import { ConnBanner, elapsed, tName, useClock } from "../components/common";
+import { ConnBanner, clockText, elapsed, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
-import { announcementText, chime, hasKoreanVoice, speak, ttsSupported, tryUnlock } from "../components/sound";
+import { announce, announcementText, chime, hasKoreanVoice, speak, ttsSupported, tryUnlock, voiceName } from "../components/sound";
 import "./board.css";
 
 // 교무실 공용 화면(StanbyME 등, PLAN 6.0.1 /board): 표시 전용, 큰 글씨. 호출이 오면 크게 띄우고 알림음.
 export function BoardPage() {
   const [soundOk, setSoundOk] = useState<boolean | null>(null);
   const [flash, setFlash] = useState(false);
+  // 호출 하나에 음성 안내는 한 번만(재연결 등으로 같은 이벤트가 다시 와도 읽지 않는다).
+  const spoken = useRef(new Set<string>());
+  // 서버 음성(AWS Polly)을 쓰는지. snapshot이 알려 준다.
+  const serverTts = useRef(false);
   const onEvent = useCallback((e: LiveEvent) => {
     if (e.type === "call.alert") {
       chime(3);
@@ -17,8 +21,10 @@ export function BoardPage() {
       window.setTimeout(() => setFlash(false), 3000);
     } else if (e.type === "call.announce") {
       // 서버가 정한 시점(예: 1분 안에 응답이 없을 때)에만 온다.
+      if (spoken.current.has(e.data.id)) return;
+      spoken.current.add(e.data.id);
       chime(1);
-      window.setTimeout(() => speak(announcementText(e.data)), 900);
+      announce(announcementText(e.data), serverTts.current ? `/board/tts/calls/${e.data.id}` : null);
     }
   }, []);
   const [voice, setVoice] = useState<"ok" | "no_korean" | "unsupported" | null>(null);
@@ -27,6 +33,7 @@ export function BoardPage() {
     else hasKoreanVoice().then((ok) => setVoice(ok ? "ok" : "no_korean"));
   }, []);
   const { snap, conn } = useLive(onEvent);
+  serverTts.current = snap?.tts_engine === "polly";
   const now = useClock();
 
   useEffect(() => {
@@ -43,7 +50,14 @@ export function BoardPage() {
     <main className={`board-page${flash ? " flash" : ""}`}>
       <header className="board-head">
         <h1>{office?.name ?? "교무실"}</h1>
-        <div className="board-clock">{now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" })}</div>
+        {(serverTts.current || (voice && voice !== "unsupported")) && (
+          <button className="btn board-test" title={serverTts.current ? "서버 음성(AWS Polly)" : voiceName() ?? undefined} onClick={async () => {
+            setSoundOk(await tryUnlock());
+            chime(1);
+            announce(announcementText({ teacher_name: "홍길동", student_id: "10203" }), serverTts.current ? "/board/tts/test" : null);
+          }}>🔊 음성 시험</button>
+        )}
+        <div className="board-clock">{clockText(now)}</div>
       </header>
       <ConnBanner conn={conn} />
       {soundOk === false && (
@@ -52,11 +66,11 @@ export function BoardPage() {
         </button>
       )}
 
-      {voice === "unsupported" && <div className="banner warning">이 브라우저는 음성 안내를 지원하지 않아요. 알림음만 납니다.</div>}
-      {voice === "no_korean" && <div className="banner warning">한국어 음성이 없어 음성 안내가 어색할 수 있어요.</div>}
+      {voice === "unsupported" && !serverTts.current && <div className="banner warning">이 브라우저는 음성 안내를 지원하지 않아요. 알림음만 납니다.</div>}
+      {voice === "no_korean" && !serverTts.current && <div className="banner warning">한국어 음성이 없어 음성 안내가 어색할 수 있어요.</div>}
 
       {calls.length > 0 ? (
-        <section className="board-calls" aria-live="assertive">
+        <section className={`board-calls n${Math.min(calls.length, 9)}`} aria-live="assertive">
           {calls.map((c) => (
             <div key={c.id} className="board-call">
               <div className="board-call-teacher">{tName(c.teacher_name)}</div>
@@ -68,13 +82,6 @@ export function BoardPage() {
         </section>
       ) : (
         !offline && snap && <SeatMap seats={seats} teachers={snap.teachers ?? []} big />
-      )}
-      {voice && voice !== "unsupported" && (
-        <button className="btn board-test" onClick={async () => {
-          setSoundOk(await tryUnlock());
-          chime(1);
-          window.setTimeout(() => speak(announcementText({ teacher_name: "홍길동", student_id: "10203" })), 900);
-        }}>🔊 음성 안내 시험</button>
       )}
     </main>
   );

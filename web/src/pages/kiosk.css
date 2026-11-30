@@ -1,5 +1,7 @@
-/* 복도 단말기 1280×800에서 스크롤 없이 주요 동작이 가능하게(PLAN 6.0.1). */
-.kiosk .seat-canvas { max-height: calc(100vh - 210px); aspect-ratio: 16 / 10; margin: 0 auto; }
+/* 복도 단말기 1280×800에서 스크롤 없이 주요 동작이 가능하게(PLAN 6.0.1). 배치도는 남은 높이에 맞춘다. */
+.kiosk { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+.kiosk > * { flex: none; }
+.kiosk > .seat-fit { flex: 1 1 0; }
 .kiosk-sheet-head h2 { flex: 1; font-size: var(--text-xl); }
 .kiosk-big {
   border-radius: var(--radius-tile); padding: 28px 16px; text-align: center;
@@ -24,3 +26,10 @@
   background: var(--surface-raised); color: var(--text-strong); border-radius: var(--radius-tile);
   padding: 12px 16px; font-size: var(--text-lg); font-weight: 600;
 }
+/* 결과 창 자동 닫힘까지 남은 시간 */
+.kiosk-autoclose { height: 6px; border-radius: var(--radius-pill); background: var(--surface-raised); overflow: hidden; }
+.kiosk-autoclose span {
+  display: block; height: 100%; width: 100%; background: var(--primary);
+  transform-origin: left center; animation: kiosk-fill linear forwards;
+}
+@keyframes kiosk-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }

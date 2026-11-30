@@ -2,6 +2,7 @@
 
 - 지우지 않고 active로 끈다(지난 호출 기록이 교사를 가리키므로).
 - 활성 선생님 이름은 서로 달라야 한다(가져오기·등록 코드가 이름으로 찾음, PLAN 10).
+- 선생님에게 관리자 권한(is_admin)을 줄 수 있다. 그 선생님의 웹·앱 기기로 관리 화면을 쓴다(2026-12-01).
 - 선생님을 끄거나 다른 교무실로 옮기면 자리 배치에서 빼고, 기다리는 호출은 UNAVAILABLE로 끝낸다.
 """
 
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import ADMIN_KINDS, Auth, require
+from app.api.auth import Auth, require_admin
 from app.api.layout import layout_of
 from app.db import get_session, queue_event
 from app.errors import ApiError
@@ -22,7 +23,7 @@ from app.services import audit, events
 from app.services import presence as presence_service
 
 router = APIRouter(prefix="/admin", tags=["명단(관리자)"])
-ADMIN = require(*ADMIN_KINDS)
+ADMIN = require_admin()
 
 
 class OfficeRow(BaseModel):
@@ -37,6 +38,7 @@ class TeacherRow(BaseModel):
     name: str
     office_id: int
     active: bool
+    is_admin: bool
 
 
 class RosterOut(BaseModel):
@@ -62,6 +64,7 @@ class TeacherPatch(Strict):
     name: str | None = Field(default=None, min_length=1, max_length=50)
     office_id: int | None = None
     active: bool | None = None
+    is_admin: bool | None = None
 
 
 def _clean(name: str) -> str:
@@ -81,7 +84,7 @@ def roster(db: Session) -> RosterOut:
     teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
     return RosterOut(
         offices=[OfficeRow(id=o.id, name=o.name, active=o.active, teacher_count=counts.get(o.id, 0)) for o in offices],
-        teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active) for t in teachers],
+        teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active, is_admin=t.is_admin) for t in teachers],
     )
 
 
@@ -194,6 +197,8 @@ def patch_teacher(
         t.office_id = o.id
     if body.active is not None:
         t.active = body.active
+    if body.is_admin is not None:
+        t.is_admin = body.is_admin
     db.flush()
     if (not t.active) or t.office_id != old_office:
         _remove_from_layout(db, t, old_office)

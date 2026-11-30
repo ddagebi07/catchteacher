@@ -59,7 +59,8 @@ def db(engine):
 
 @pytest.fixture
 def app(settings, engine):
-    return create_app(settings)
+    # 배경 스케줄러는 끈다(실행 시점에 따라 결과가 달라지지 않게). 스케줄러 동작은 각 테스트가 직접 부른다.
+    return create_app(settings, run_scheduler=False)
 
 
 @pytest.fixture

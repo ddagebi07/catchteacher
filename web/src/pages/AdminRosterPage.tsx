@@ -6,7 +6,7 @@ import "./admin.css";
 
 // 교무실·선생님 명단 관리(사용자 지시 2026-12-01). 지우지 않고 끄기만 한다(지난 기록 보존).
 interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number }
-interface TeacherRow { id: number; name: string; office_id: number; active: boolean }
+interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean }
 interface Roster { offices: OfficeRow[]; teachers: TeacherRow[] }
 type Msg = { tone: "danger" | "success"; text: string } | null;
 
@@ -66,7 +66,7 @@ export function AdminRosterPage() {
           </div>
           {shown.length === 0 && <p className="muted">선생님이 없어요.</p>}
           {shown.map((t) => (
-            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}`} t={t} offices={activeOffices} run={run} />
+            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}-${t.is_admin}`} t={t} offices={activeOffices} run={run} />
           ))}
           {current !== "off" && <AddTeacher officeId={current} offices={activeOffices} run={run} />}
           <p className="muted">
@@ -125,6 +125,14 @@ function TeacherItem({ t, offices, run }: { t: TeacherRow; offices: OfficeRow[];
       )}
       <button className="btn" disabled={!changed}
         onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { name: name.trim(), office_id: office }), "저장했어요.")}>저장</button>
+      {t.active && (
+        <button className={`btn${t.is_admin ? " primary" : ""}`} aria-pressed={t.is_admin}
+          title="관리자 권한을 주면 이 선생님의 교사 화면 기기에서 관리 화면을 열 수 있어요."
+          onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { is_admin: !t.is_admin }),
+            t.is_admin ? `${tName(t.name)}의 관리자 권한을 뺐어요.` : `${tName(t.name)}에게 관리자 권한을 줬어요. 교사 화면의 '관리' 버튼으로 들어옵니다.`)}>
+          {t.is_admin ? "관리자 ✓" : "관리자"}
+        </button>
+      )}
       <button className={`btn${t.active ? " danger" : ""}`}
         onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { active: !t.active }),
           t.active ? `${tName(t.name)}을(를) 껐어요. 자리 배치에서도 빠졌어요.` : `${tName(t.name)}을(를) 켰어요. 자리 배치에 다시 넣어 주세요.`)}>

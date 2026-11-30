@@ -1,7 +1,8 @@
+/* 부모(세로 flex)가 남긴 공간을 다 쓰고, 배치도는 그 안에 비율을 지켜 가운데 맞춘다. 스크롤 없음. */
+.seat-fit { flex: 1 1 0; min-height: 0; width: 100%; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
 .seat-canvas {
   position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 10;
+  flex: none;
   background: var(--surface);
   border-radius: var(--radius-card);
   overflow: hidden;
@@ -26,9 +27,18 @@ button.seat.teacher { cursor: pointer; }
 .seat.tone-warning { border-color: var(--warning-fg); }
 .seat.tone-neutral { opacity: 0.75; }
 
-.seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--gap-card); }
-.seat-grid .seat { min-height: 96px; }
-.seat-grid.big { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.seat-grid { display: grid; gap: max(4px, calc(var(--u) * 10)); width: 100%; height: 100%; }
+
+/* 배치도·격자 안의 글자는 폭(--u: 1000단위 중 1단위의 px)에 비례해 어느 화면에서나 같은 모양 */
+.seat.fill { border-radius: max(6px, calc(var(--u) * 14)); }
+.seat.fill .seat-name { font-size: max(10px, calc(var(--u) * 26)); }
+.seat.fill.big .seat-name { font-size: max(10px, calc(var(--u) * 30)); }
+.seat.fill .badge { font-size: max(9px, calc(var(--u) * 15)); padding: calc(var(--u) * 3) calc(var(--u) * 9); }
+.seat.fill.big .badge { font-size: max(9px, calc(var(--u) * 17)); }
+.seat.fill .seat-note { font-size: max(9px, calc(var(--u) * 14)); }
+.seat.fill.big .seat-note { font-size: max(9px, calc(var(--u) * 16)); }
+.seat-canvas .seat.fixture { font-size: max(9px, calc(var(--u) * 16)); border-radius: max(6px, calc(var(--u) * 14)); }
+.seat-canvas .seat-slot { padding: calc(var(--u) * 4); }
 
 /* 상태 메시지: 상자 안에서 한 줄로 줄인다 */
 .seat-note {

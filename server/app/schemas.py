@@ -70,6 +70,7 @@ class MeOut(BaseModel):
     student_id: str | None = None
     teacher: TeacherRef | None = None
     office: OfficeRef | None = None
+    can_admin: bool = False  # 관리 화면을 쓸 수 있는지(관리자 기기 또는 관리자 권한을 받은 선생님)
 
 
 # ── 현황 ───────────────────────────────────────────

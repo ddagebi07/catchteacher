@@ -1,8 +1,11 @@
-"""교사 상태. 최소 구성(2026-11-30 사용자 지시): 교사가 손으로 바꾼 값만 쓴다.
+"""교사 상태(PLAN 3.1).
 
-PLAN 3.1의 자동 판정(노트북 신호, 시간표, 근무 시간)과 수동 전환 만료는 아직 없다.
-그래서 status는 PRESENT/AWAY 중 교사가 고른 값, call_mode는 FREE/DND 중 고른 값이다.
-나중에 evaluate()를 붙이면 이 모듈의 set_*가 override를 쓰도록 바뀐다.
+재실(status)은 evaluate()가 정한다: 수동 전환(override) > 근무 시간 밖·휴일(AWAY) > 수업 교시(IN_CLASS) > 노트북 신호.
+노트북 프로그램을 쓰지 않는 선생님(신호가 한 번도 없음)은 근무 시간의 수업 아닌 칸에서 재실로 본다
+(사용자 지시 2026-12-01: 시간표에 맞춰 자동 전환). 수동 전환은 다음 교시 경계에서 끝나고 자동으로 돌아간다.
+스케줄러가 10초마다 refresh_all()로 다시 계산하고, 바뀐 교사만 알린다.
+
+호출 가능(call_mode)은 아직 즉시 전환 값만 쓴다(주간 설정은 이후 단계).
 """
 
 from __future__ import annotations
@@ -15,8 +18,10 @@ from sqlalchemy.orm import Session
 
 from app import clock
 from app.db import queue_event
-from app.models import Call, Presence, Teacher
+from app.config import Settings
+from app.models import AgentSignal, Call, Presence, PresenceOverride, Teacher
 from app.services import events
+from app.services import schedule
 
 
 @dataclass
@@ -33,7 +38,33 @@ class State:
         return self.status == "PRESENT" and self.call_mode == "FREE" and not teacher.unresponsive
 
 
-DEFAULT = State(status="AWAY", source="manual", call_mode="FREE", call_mode_source="default")
+DEFAULT = State(status="AWAY", source="hours", call_mode="FREE", call_mode_source="default")
+
+
+def evaluate(
+    now: datetime,
+    override: PresenceOverride | None,
+    ctx: schedule.Context,
+    teaching: bool,
+    signal: AgentSignal | None,
+    settings: Settings,
+) -> tuple[str, str]:
+    """재실 판정(PLAN 3.1 표). 위에서부터 처음 맞는 규칙. (status, source)"""
+    if override is not None and override.expires_at > now:
+        return override.status, "manual"
+    if not ctx.in_hours:
+        return "AWAY", "hours"
+    if teaching:
+        return "IN_CLASS", "schedule"
+    if signal is None:
+        # 노트북 프로그램을 쓰지 않는 선생님: 시간표대로(사용자 지시 2026-12-01)
+        return "PRESENT", "schedule"
+    age = (now - signal.received_at).total_seconds()
+    if age > settings.HEARTBEAT_TIMEOUT_S or signal.suspended or signal.locked:
+        return "AWAY", "agent"
+    if signal.idle_seconds >= settings.IDLE_AWAY_S:
+        return "AWAY", "agent"
+    return "PRESENT", "agent"
 
 
 def get(db: Session, teacher_id: int) -> State:
@@ -58,7 +89,7 @@ def public(teacher: Teacher, st: State) -> dict:
     }
 
 
-def _save(db: Session, teacher: Teacher, st: State) -> None:
+def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True) -> None:
     now = clock.now()
     p = db.get(Presence, teacher.id)
     if p is None:
@@ -66,26 +97,82 @@ def _save(db: Session, teacher: Teacher, st: State) -> None:
         db.add(p)
         changed = True
     else:
-        changed = (p.status, p.call_mode) != (st.status, st.call_mode)
+        changed = (p.status, p.source, p.call_mode) != (st.status, st.source, st.call_mode)
         note_changed = (p.note, p.note_until) != (st.note, st.note_until)
         p.status, p.source, p.call_mode, p.call_mode_source = st.status, st.source, st.call_mode, st.call_mode_source
         p.note, p.note_until = st.note, st.note_until
         if changed:
             p.changed_at = now
         changed = changed or note_changed
-    # 교사가 직접 바꾸면 "응답 어려움"을 푼다(PLAN 3.1, 기본안 B6).
-    teacher.unresponsive = False
-    teacher.missed_streak = 0
+    if manual:
+        # 교사가 직접 바꾸면 "응답 어려움"을 푼다(PLAN 3.1, 기본안 B6).
+        teacher.unresponsive = False
+        teacher.missed_streak = 0
     db.flush()
     if changed:
         queue_event(db, "presence.changed", public(teacher, st), events.everyone)
 
 
-def set_status(db: Session, teacher: Teacher, status: str) -> State:
+def _evaluate_one(db: Session, teacher: Teacher, settings: Settings) -> tuple[str, str]:
+    now = clock.now()
+    ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
+    return evaluate(
+        now,
+        db.get(PresenceOverride, teacher.id),
+        ctx,
+        teacher.id in schedule.teaching_ids(db, ctx),
+        db.get(AgentSignal, teacher.id),
+        settings,
+    )
+
+
+def set_status(db: Session, teacher: Teacher, status: str, settings: Settings, device_id: int | None = None) -> State:
+    """재실 수동 전환. PRESENT/AWAY는 다음 교시 경계까지, AUTO는 수동 전환을 지우고 시간표대로."""
+    now = clock.now()
+    ov = db.get(PresenceOverride, teacher.id)
+    if status == "AUTO":
+        if ov is not None:
+            db.delete(ov)
+    else:
+        exp = schedule.next_boundary(db, now, settings.WORK_START, settings.WORK_END)
+        if ov is None:
+            db.add(PresenceOverride(teacher_id=teacher.id, status=status, set_at=now, expires_at=exp,
+                                    set_by_device_id=device_id))
+        else:
+            ov.status, ov.set_at, ov.expires_at, ov.set_by_device_id = status, now, exp, device_id
+    db.flush()
     cur = get(db, teacher.id)
-    st = State(status, "manual", cur.call_mode, cur.call_mode_source, cur.note, cur.note_until)
+    new_status, source = _evaluate_one(db, teacher, settings)
+    st = State(new_status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until)
     _save(db, teacher, st)
     return st
+
+
+def override_until(db: Session, teacher_id: int) -> datetime | None:
+    ov = db.get(PresenceOverride, teacher_id)
+    return ov.expires_at if ov is not None and ov.expires_at > clock.now() else None
+
+
+def refresh_all(db: Session, settings: Settings) -> int:
+    """모든 활성 교사의 재실을 다시 계산한다. 값이 바뀐 교사만 저장하고 알린다. 바뀐 수를 돌려준다."""
+    now = clock.now()
+    for ov in db.scalars(select(PresenceOverride).where(PresenceOverride.expires_at <= now)).all():
+        db.delete(ov)
+    db.flush()
+    ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
+    teaching = schedule.teaching_ids(db, ctx)
+    overrides = {o.teacher_id: o for o in db.scalars(select(PresenceOverride)).all()}
+    signals = {s.teacher_id: s for s in db.scalars(select(AgentSignal)).all()}
+    n = 0
+    for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all():
+        status, source = evaluate(now, overrides.get(t.id), ctx, t.id in teaching, signals.get(t.id), settings)
+        cur = get(db, t.id)
+        if db.get(Presence, t.id) is not None and (cur.status, cur.source) == (status, source):
+            continue
+        _save(db, t, State(status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until),
+              manual=False)
+        n += 1
+    return n
 
 
 def set_call_mode(db: Session, teacher: Teacher, mode: str) -> State:

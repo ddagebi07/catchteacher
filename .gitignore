@@ -56,3 +56,4 @@ local.properties
 Thumbs.db
 .idea/
 .vscode/
+web/tsconfig.tsbuildinfo

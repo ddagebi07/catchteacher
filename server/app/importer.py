@@ -56,6 +56,12 @@ def read_csv(path: Path | str, kind: str) -> list[tuple[int, dict[str, str]]]:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as e:
         raise ImportError_([f"UTF-8 파일이 아닙니다: {e}"]) from e
+    return parse_csv(text, kind)
+
+
+def parse_csv(text: str, kind: str) -> list[tuple[int, dict[str, str]]]:
+    """CSV 글자열을 행 목록으로. 관리자 웹 올리기도 이 함수를 쓴다."""
+    text = text.removeprefix("\ufeff")
     reader = csv.reader(io.StringIO(text))
     try:
         header = [h.strip() for h in next(reader)]
@@ -385,7 +391,40 @@ IMPORTERS = {
 
 def run_import(db: Session, kind: str, path: Path | str, dry_run: bool) -> Plan:
     """오류가 있으면 ImportError_. dry_run이 아니면 호출자가 커밋한다."""
-    rows = read_csv(path, kind)
+    return run_import_text(db, kind, read_csv(path, kind), dry_run)
+
+
+def run_import_text(db: Session, kind: str, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
     plan = IMPORTERS[kind](db, rows, dry_run)
     db.flush()
     return plan
+
+
+# ── 내보내기(관리자 웹 내려받기). 가져오기와 같은 머리글이라 고쳐서 다시 올릴 수 있다. ──
+def export_csv(db: Session, kind: str) -> str:
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\r\n")
+    w.writerow(HEADERS[kind])
+    if kind == "offices":
+        for o in db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name)):
+            w.writerow([o.name])
+    elif kind == "teachers":
+        offices = {o.id: o.name for o in db.scalars(select(Office))}
+        for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)):
+            w.writerow([t.name, offices.get(t.office_id, "")])
+    elif kind == "periods":
+        for p in db.scalars(select(Period).order_by(Period.weekday, Period.period_no)):
+            w.writerow([p.weekday, p.period_no, p.kind, p.label, p.start_time.strftime("%H:%M"),
+                        p.end_time.strftime("%H:%M")])
+    elif kind == "timetable":
+        names = {t.id: t.name for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)))}
+        rows = [(names[e.teacher_id], e.weekday, e.period_no)
+                for e in db.scalars(select(TimetableEntry)) if e.teacher_id in names]
+        for r in sorted(rows):
+            w.writerow(r)
+    elif kind == "calendar":
+        for c in db.scalars(select(CalendarDay).order_by(CalendarDay.date)):
+            w.writerow([c.date.isoformat(), c.type, c.use_weekday or ""])
+    else:
+        raise KeyError(kind)
+    return out.getvalue()
