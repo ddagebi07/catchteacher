@@ -104,17 +104,17 @@ teacher-call/
 | teachers | id, office_id, name, auto_approve(bool), unresponsive(bool), missed_streak(int), active |
 | students | student_id(PK, 학번), blocked(bool), created_at |
 | devices | id, kind(`teacher_agent`,`teacher_web`,`teacher_app`,`student_web`,`office_monitor`,`kiosk`,`board`,`admin`), token_hash(unique), teacher_id?, student_id?, office_id?, label, created_at, last_seen_at, revoked_at? |
-| seats | id, office_id, teacher_id?(교무실 안에서 유일), label, x, y, w, h(배치도 0~1000 단위). 교사가 없으면 출입문·창문 같은 이름표 상자 |
+| seats | id, office_id, teacher_id?(교무실 안에서 유일), label, x, y, w, h(배치도 0~1000 단위), rot(0/90/180/270). 교사 책상은 크기 고정(서버가 rot로 w·h를 정함), 이름표 상자(출입문·창문)는 크기 자유·회전 없음 |
 | pairing_codes | code_hash(unique), kind, teacher_id?, office_id?, expires_at, used_at? |
 | agent_signals | teacher_id(PK), locked, suspended, idle_seconds, received_at |
 | presence_overrides | teacher_id(PK), status(`PRESENT`,`AWAY`), set_at, expires_at, set_by_device_id |
 | call_overrides | teacher_id(PK), mode(`FREE`,`DND`), set_at, expires_at, set_by_device_id |
 | call_rules | teacher_id, period_id, mode(`FREE`,`DND`). unique(teacher_id, period_id) |
-| presence | teacher_id(PK), status(`PRESENT`,`IN_CLASS`,`AWAY`), source(`manual`,`schedule`,`agent`,`hours`), call_mode(`FREE`,`DND`), call_mode_source(`instant`,`rule`,`default`), changed_at |
+| presence | teacher_id(PK), status(`PRESENT`,`IN_CLASS`,`AWAY`), source(`manual`,`schedule`,`agent`,`hours`), call_mode(`FREE`,`DND`), call_mode_source(`instant`,`rule`,`default`), changed_at, note(상태 메시지 30자), note_until?(지나면 서버가 지움) |
 | periods | id, weekday(1-7), period_no, kind(`class`,`break`,`lunch`,`after`), label, start_time, end_time. unique(weekday, period_no) |
 | timetable | teacher_id, weekday, period_no. unique 세 컬럼 |
 | calendar_days | date(PK), type(`holiday`,`use_weekday`), use_weekday? |
-| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, responded_at?, responded_device_id?, origin_device_id |
+| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, next_announce_at?, announce_count, responded_at?, responded_device_id?, origin_device_id |
 | deliveries | id, call_id, level, channel(`monitor`,`laptop`,`phone`), result(`sent`,`skipped`,`failed`), at, detail |
 | push_subscriptions | id, device_id, type(`webpush`,`fcm`), endpoint_or_token(unique), p256dh?, auth?, created_at |
 | availability_rules | id, teacher_id, weekday, start_time, end_time, valid_from, valid_to |
@@ -345,13 +345,13 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /calls/:id | 학생 | 대기 시간, 취소, 결과 |
 | /teachers/:id/book | 학생 | 날짜, 시간대, 용건 |
 | /me | 학생 | 내 예약, 알림 구독, 기기 등록 해제 |
-| /teacher | 교사 휴대폰 | 맨 위에 Free/방해 금지 큰 전환 버튼과 만료 시각, 재실 전환, 대기 호출 응답 |
+| /teacher | 교사 휴대폰 | 맨 위에 Free/방해 금지 큰 전환 버튼과 만료 시각, 재실 전환, 상태 메시지(예: 회의 중, 13시 복귀. 자동 지울 시각 선택), 대기 호출 응답 |
 | /teacher/schedule | 교사 | 요일×교시 격자. 칸을 눌러 Free/방해 금지 전환, 수업 칸은 잠금, 저장 즉시 반영 |
 | /teacher/appointments | 교사 | 승인, 거절, 시간대 관리, 자동 승인 |
 | /teacher/pair | 교사 | 휴대폰 등록, 홈 화면 추가 안내, 알림 허용 버튼 |
 | /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 가려서 표시. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
-| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 호출이 없으면 자리 배치도 |
-| /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기·크기 바꾸기·교사 연결·이름표 상자, 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
+| /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 학번 1 0 2 0 3 학생이 질문으로 찾습니다"를 브라우저 음성(TTS)으로 읽음. 조건은 `BOARD_TTS_MODE`(기본: 응답 없이 `BOARD_TTS_DELAY_S`초가 지나면 그 간격으로 최대 `BOARD_TTS_REPEAT`번) |
+| /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기, 교사 책상은 크기 고정·90도 회전(의자 쪽 표시), 이름표 상자는 크기 바꾸기, 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
 
 - 1280×800(복도 단말기)에서 스크롤 없이 주요 동작이 가능해야 한다.
 - 30명 교무실도 읽히도록 교사 목록은 격자 배치와 상태 필터를 쓴다.

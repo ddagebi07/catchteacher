@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me } from "../api/types";
-import { ConnBanner, StatusBadge, elapsed, hhmm, useClock } from "../components/common";
+import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
 // 교사 PC 웹(최소 구성): 상태 전환과 쌓인 호출 확인·응답.
@@ -79,6 +79,9 @@ export function TeacherPage({ me }: { me: Me }) {
           </p>
         </section>
 
+        <NoteCard current={t ? noteText(t) : ""} busy={busy}
+          save={(text, until) => act(() => put("/teacher/note", { text, until }))} />
+
         <section className="card" aria-label="기다리는 호출">
           <h2>기다리는 호출 {pending.length > 0 && <span className="badge danger">{pending.length}</span>}</h2>
           {pending.length === 0 && <p className="muted">기다리는 호출이 없어요.</p>}
@@ -131,5 +134,89 @@ function PendingRow({
         <button className="btn danger" disabled={busy} onClick={() => respond("decline")}>어려움</button>
       </div>
     </div>
+  );
+}
+
+const NOTE_PRESETS = ["회의 중", "수업 준비 중", "곧 돌아옵니다", "점심 식사 중", "외부 출장"];
+type UntilChoice = "none" | "30" | "60" | "time";
+
+/** 상태 메시지: 학생·복도 화면의 내 자리에 보인다. 지울 시각을 정하면 서버가 그때 지운다. */
+function NoteCard({
+  current,
+  busy,
+  save,
+}: {
+  current: string;
+  busy: boolean;
+  save: (text: string, until: string | null) => void;
+}) {
+  const [text, setText] = useState("");
+  const [choice, setChoice] = useState<UntilChoice>("none");
+  const [time, setTime] = useState("13:00");
+
+  const untilIso = (): string | null => {
+    const now = new Date();
+    if (choice === "30" || choice === "60") return new Date(now.getTime() + Number(choice) * 60_000).toISOString();
+    if (choice === "time") {
+      const [h, m] = time.split(":").map(Number);
+      const d = new Date(now);
+      d.setHours(h, m, 0, 0);
+      if (d <= now) d.setDate(d.getDate() + 1); // 이미 지난 시각이면 내일 그 시각
+      return d.toISOString();
+    }
+    return null;
+  };
+
+  return (
+    <section className="card stack" aria-label="상태 메시지">
+      <h2>상태 메시지</h2>
+      <p className="muted">학생과 복도 화면의 내 자리에 보여요.</p>
+      {current ? (
+        <div className="row">
+          <span className="badge primary">지금 보이는 메시지</span>
+          <b>{current}</b>
+          <button className="btn" disabled={busy} onClick={() => save("", null)}>지우기</button>
+        </div>
+      ) : (
+        <p className="muted">지금은 메시지가 없어요.</p>
+      )}
+      <div className="row">
+        {NOTE_PRESETS.map((p) => (
+          <button key={p} className="btn" onClick={() => setText(p)}>{p}</button>
+        ))}
+      </div>
+      <input
+        className="input"
+        maxLength={30}
+        value={text}
+        placeholder="예: 회의 중, 13시 복귀"
+        aria-label="상태 메시지 입력"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="row">
+        <label className="row">
+          <span className="muted">자동으로 지우기</span>
+          <select className="input" value={choice} onChange={(e) => setChoice(e.target.value as UntilChoice)}>
+            <option value="none">안 함</option>
+            <option value="30">30분 뒤</option>
+            <option value="60">1시간 뒤</option>
+            <option value="time">시각 정하기</option>
+          </select>
+        </label>
+        {choice === "time" && (
+          <input className="input" type="time" value={time} aria-label="지울 시각" onChange={(e) => setTime(e.target.value)} />
+        )}
+      </div>
+      <button
+        className="btn primary"
+        disabled={busy || !text.trim()}
+        onClick={() => {
+          save(text.trim(), untilIso());
+          setText("");
+        }}
+      >
+        메시지 보이기
+      </button>
+    </section>
   );
 }

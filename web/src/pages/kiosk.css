@@ -20,3 +20,7 @@
 .kiosk-id span.on { background: var(--primary-tint); color: var(--primary-text); }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .keypad .btn { min-height: 60px; font-size: var(--text-xl); }
+.kiosk-note {
+  background: var(--surface-raised); color: var(--text-strong); border-radius: var(--radius-tile);
+  padding: 12px 16px; font-size: var(--text-lg); font-weight: 600;
+}

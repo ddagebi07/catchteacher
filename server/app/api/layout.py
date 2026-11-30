@@ -10,11 +10,26 @@ from app.api.auth import ADMIN_KINDS, Auth, require
 from app.db import get_session, queue_event
 from app.errors import ApiError
 from app.models import Office, Seat, Teacher
-from app.schemas import AdminTeacherOut, LayoutIn, LayoutOut, SeatOut
+from app.schemas import AdminTeacherOut, DeskSize, LayoutIn, LayoutOut, SeatOut
 from app.services import audit, events
 
 router = APIRouter(tags=["자리 배치"])
 ADMIN = require(*ADMIN_KINDS)
+
+
+# 교사 책상 크기는 고정(사용자 지시 2026-11-30). 배치도는 16:10이라 같은 화면 길이도 세로 단위가 1.6배다.
+# 가로로 놓으면 화면 폭의 16% × 12%, 세로로 놓으면 12% × 16%.
+CANVAS_ASPECT = 1.6
+DESK_LONG, DESK_SHORT = 160, 120
+
+
+def desk_size(rot: int) -> tuple[int, int]:
+    if rot in (0, 180):
+        return DESK_LONG, round(DESK_SHORT * CANVAS_ASPECT)
+    return DESK_SHORT, round(DESK_LONG * CANVAS_ASPECT)
+
+
+DESK = DeskSize(w0=desk_size(0)[0], h0=desk_size(0)[1], w90=desk_size(90)[0], h90=desk_size(90)[1])
 
 
 def _office(db: Session, office_id: int) -> Office:
@@ -28,7 +43,11 @@ def layout_of(db: Session, office_id: int) -> LayoutOut:
     seats = db.scalars(select(Seat).where(Seat.office_id == office_id).order_by(Seat.id)).all()
     return LayoutOut(
         office_id=office_id,
-        seats=[SeatOut(id=s.id, teacher_id=s.teacher_id, label=s.label, x=s.x, y=s.y, w=s.w, h=s.h) for s in seats],
+        seats=[
+            SeatOut(id=s.id, teacher_id=s.teacher_id, label=s.label, x=s.x, y=s.y, w=s.w, h=s.h, rot=s.rot)
+            for s in seats
+        ],
+        desk=DESK,
     )
 
 
@@ -50,8 +69,17 @@ def put_layout(
 ) -> LayoutOut:
     _office(db, office_id)
     seen: set[int] = set()
+    sizes: list[tuple[int, int, int]] = []
     for i, s in enumerate(body.seats, start=1):
-        if s.x + s.w > 1000 or s.y + s.h > 1000:
+        if s.teacher_id is not None:
+            w, h = desk_size(s.rot)
+            rot = s.rot
+        elif s.w is None or s.h is None:
+            raise ApiError(400, "invalid_request", f"{i}번 이름표 상자에 크기가 없습니다.")
+        else:
+            w, h, rot = s.w, s.h, 0
+        sizes.append((w, h, rot))
+        if s.x + w > 1000 or s.y + h > 1000:
             raise ApiError(400, "out_of_bounds", f"{i}번 상자가 배치도 밖으로 나갔습니다.")
         if s.teacher_id is not None:
             t = db.get(Teacher, s.teacher_id)
@@ -63,8 +91,9 @@ def put_layout(
         elif not s.label.strip():
             raise ApiError(400, "label_required", f"{i}번 상자에 선생님이나 이름표를 넣어 주세요.")
     db.execute(delete(Seat).where(Seat.office_id == office_id))
-    for s in body.seats:
-        db.add(Seat(office_id=office_id, teacher_id=s.teacher_id, label=s.label.strip(), x=s.x, y=s.y, w=s.w, h=s.h))
+    for s, (w, h, rot) in zip(body.seats, sizes, strict=True):
+        label = "" if s.teacher_id is not None else s.label.strip()
+        db.add(Seat(office_id=office_id, teacher_id=s.teacher_id, label=label, x=s.x, y=s.y, w=w, h=h, rot=rot))
     db.flush()
     audit.record(db, "layout.saved", f"office:{office_id}", {"seats": len(body.seats)}, auth.device.id)
     out = layout_of(db, office_id)

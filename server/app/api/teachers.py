@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +24,7 @@ from app.schemas import (
     OfficeOut,
     Ok,
     PhoneCodeOut,
+    NoteIn,
     PresenceIn,
     PresenceOut,
     SignalIn,
@@ -69,6 +72,8 @@ def office_teachers(
             call_mode=p.call_mode if p else "FREE",  # type: ignore[arg-type]
             callable=callable_now(p, t),
             unresponsive=t.unresponsive,
+            note=(p.note or "") if p else "",
+            note_until=p.note_until if p else None,
         )
         for t, p in rows
     ]
@@ -104,6 +109,7 @@ def _presence_out(teacher: Teacher, st: presence_service.State) -> PresenceOut:
     return PresenceOut(
         status=st.status, source=st.source, call_mode=st.call_mode,  # type: ignore[arg-type]
         call_mode_source=st.call_mode_source, callable=st.callable_for(teacher),  # type: ignore[arg-type]
+        note=st.note, note_until=st.note_until,
     )
 
 
@@ -133,6 +139,19 @@ def put_presence(body: PresenceIn, auth: Auth = Depends(TEACHER), db: Session = 
 def put_call_mode(body: CallModeIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
     t = _my_teacher(auth, db)
     return _presence_out(t, presence_service.set_call_mode(db, t, body.mode))
+
+
+@teacher_router.put("/note", response_model=PresenceOut, summary="상태 메시지(예: 회의 중, 13시 복귀)")
+def put_note(body: NoteIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
+    t = _my_teacher(auth, db)
+    until = body.until
+    if until is not None:
+        if until.tzinfo is None:
+            raise ApiError(400, "invalid_request", "지울 시각에 시간대가 필요합니다.")
+        now = clock.now()
+        if not (now < until <= now + timedelta(hours=24)):
+            raise ApiError(400, "invalid_until", "지울 시각은 지금부터 24시간 안이어야 합니다.")
+    return _presence_out(t, presence_service.set_note(db, t, body.text, until))
 
 
 @teacher_router.get("/call-rules", response_model=list[CallRuleCell], summary="주간 칸별 호출 설정")

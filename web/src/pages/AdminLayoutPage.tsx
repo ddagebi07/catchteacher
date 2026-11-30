@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, put } from "../api/client";
-import type { Office, Seat } from "../api/types";
+import type { DeskSize, Office, Rot, Seat } from "../api/types";
+import "../components/seatmap.css";
 import "./admin.css";
 
-// 관리자 자리 배치 편집(위지윅). 교무실마다 네모 상자를 끌어 놓고 크기를 바꾸고 선생님을 연결한다.
+// 관리자 자리 배치 편집(위지윅). 교무실마다 상자를 끌어 놓고 선생님을 연결한다.
+// 선생님 책상은 크기가 고정이고 90도씩 돌릴 수 있다(의자 쪽에 막대). 이름표 상자는 크기를 바꿀 수 있다.
 // 좌표는 0~1000 단위(서버와 같음), 10 단위로 맞춘다.
 const SNAP = 10;
 const MIN = 40;
@@ -12,6 +14,9 @@ interface AdminTeacher { id: number; name: string; office_id: number }
 type Drag = { idx: number; mode: "move" | "resize"; px: number; py: number; orig: Seat } | null;
 
 const snap = (v: number) => Math.round(v / SNAP) * SNAP;
+const DEFAULT_DESK: DeskSize = { w0: 160, h0: 192, w90: 120, h90: 256 };
+const deskWH = (d: DeskSize, rot: Rot) => (rot === 0 || rot === 180 ? { w: d.w0, h: d.h0 } : { w: d.w90, h: d.h90 });
+const CHAIR_SIDE: Record<Rot, string> = { 0: "아래", 90: "왼쪽", 180: "위", 270: "오른쪽" };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export function AdminLayoutPage() {
@@ -21,6 +26,7 @@ export function AdminLayoutPage() {
   const [seats, setSeats] = useState<Seat[]>([]);
   const [saved, setSaved] = useState<string>("[]");
   const [sel, setSel] = useState<number | null>(null);
+  const [desk, setDesk] = useState<DeskSize>(DEFAULT_DESK);
   const [msg, setMsg] = useState<{ tone: "danger" | "success" | "warning"; text: string } | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag>(null);
@@ -40,8 +46,9 @@ export function AdminLayoutPage() {
   }, []);
 
   const load = useCallback(async (id: number) => {
-    const l = await get<{ seats: Seat[] }>(`/offices/${id}/layout`);
-    const s = l.seats.map(({ teacher_id, label, x, y, w, h }) => ({ teacher_id, label, x, y, w, h }));
+    const l = await get<{ seats: Seat[]; desk: DeskSize }>(`/offices/${id}/layout`);
+    setDesk(l.desk);
+    const s = l.seats.map(({ teacher_id, label, x, y, w, h, rot }) => ({ teacher_id, label, x, y, w, h, rot: rot ?? 0 }));
     setSeats(s);
     setSaved(JSON.stringify(s));
     setSel(null);
@@ -61,15 +68,15 @@ export function AdminLayoutPage() {
 
   const add = (teacher_id: number | null, label = "") => {
     // 비어 있는 자리를 대충 찾는다: 왼쪽 위부터 격자로
-    const w = 160, h = 200; // 화면이 16:10이라 세로 단위가 더 작게 보인다
+    const { w, h } = teacher_id != null ? deskWH(desk, 0) : { w: 150, h: 120 };
     let x = 20, y = 20;
-    outer: for (y = 20; y + h <= 1000; y += 220) {
-      for (x = 20; x + w <= 1000; x += 180) {
+    outer: for (y = 20; y + h <= 1000; y += h + 20) {
+      for (x = 20; x + w <= 1000; x += w + 20) {
         if (!seats.some((s) => x < s.x + s.w && s.x < x + w && y < s.y + s.h && s.y < y + h)) break outer;
       }
     }
     if (y + h > 1000) { x = 20; y = 20; }
-    setSeats((ss) => [...ss, { teacher_id, label, x, y, w, h }]);
+    setSeats((ss) => [...ss, { teacher_id, label, x, y, w, h, rot: 0 }]);
     setSel(seats.length);
   };
 
@@ -96,6 +103,26 @@ export function AdminLayoutPage() {
   };
   const onPointerUp = () => (drag.current = null);
 
+  /** 책상을 시계 방향으로 90도. 크기는 고정이라 가로·세로만 바뀌고, 배치도 밖으로 나가지 않게 당긴다. */
+  const rotate = (idx: number) => {
+    const s = seats[idx];
+    if (s.teacher_id == null) return;
+    const rot = (((s.rot ?? 0) + 90) % 360) as Rot;
+    const { w, h } = deskWH(desk, rot);
+    // 가운데를 유지
+    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    update(idx, { rot, w, h, x: clamp(snap(cx - w / 2), 0, 1000 - w), y: clamp(snap(cy - h / 2), 0, 1000 - h) });
+  };
+
+  /** 선생님을 붙이면 책상 크기로, 떼면 지금 크기의 이름표 상자로 */
+  const setTeacher = (idx: number, teacher_id: number | null) => {
+    const s = seats[idx];
+    if (teacher_id == null) return update(idx, { teacher_id, rot: 0 });
+    const rot = s.teacher_id != null ? s.rot ?? 0 : 0;
+    const { w, h } = deskWH(desk, rot);
+    update(idx, { teacher_id, rot, w, h, x: clamp(s.x, 0, 1000 - w), y: clamp(s.y, 0, 1000 - h) });
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     if (sel == null) return;
     const s = seats[sel];
@@ -107,6 +134,9 @@ export function AdminLayoutPage() {
       e.preventDefault();
       const [dx, dy] = moves[e.key];
       update(sel, { x: clamp(s.x + dx, 0, 1000 - s.w), y: clamp(s.y + dy, 0, 1000 - s.h) });
+    } else if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      rotate(sel);
     } else if (e.key === "Delete") {
       setSeats((ss) => ss.filter((_, i) => i !== sel));
       setSel(null);
@@ -161,17 +191,21 @@ export function AdminLayoutPage() {
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerDown={() => setSel(null)}
-          aria-label="배치도. 상자를 끌어 옮기고, 오른쪽 아래 모서리로 크기를 바꿉니다. 방향키로 옮기고 Delete로 지웁니다."
+          aria-label="배치도. 상자를 끌어 옮깁니다. 책상은 R로 돌리고, 이름표 상자는 오른쪽 아래 모서리로 크기를 바꿉니다. 방향키로 옮기고 Delete로 지웁니다."
         >
           {seats.map((st, i) => (
             <div
               key={i}
-              className={`admin-box${i === sel ? " selected" : ""}${st.teacher_id == null ? " fixture" : ""}`}
+              className={`admin-box rot-${st.rot ?? 0}${i === sel ? " selected" : ""}${st.teacher_id == null ? " fixture" : ""}`}
               style={{ left: `${st.x / 10}%`, top: `${st.y / 10}%`, width: `${st.w / 10}%`, height: `${st.h / 10}%` }}
               onPointerDown={(e) => onPointerDown(e, i, "move")}
             >
               <span>{st.teacher_id != null ? nameOf(st.teacher_id) : st.label || "이름표"}</span>
-              <span className="admin-handle" onPointerDown={(e) => onPointerDown(e, i, "resize")} aria-hidden />
+              {st.teacher_id == null ? (
+                <span className="admin-handle" onPointerDown={(e) => onPointerDown(e, i, "resize")} aria-hidden />
+              ) : (
+                <span className="seat-chair" aria-hidden />
+              )}
             </div>
           ))}
         </div>
@@ -196,7 +230,7 @@ export function AdminLayoutPage() {
                 <select
                   className="input"
                   value={s.teacher_id ?? ""}
-                  onChange={(e) => update(sel, { teacher_id: e.target.value ? Number(e.target.value) : null })}
+                  onChange={(e) => setTeacher(sel, e.target.value ? Number(e.target.value) : null)}
                 >
                   <option value="">(선생님 없음 · 이름표만)</option>
                   {officeTeachers
@@ -210,7 +244,15 @@ export function AdminLayoutPage() {
                   <input className="input" maxLength={30} value={s.label} onChange={(e) => update(sel, { label: e.target.value })} />
                 </label>
               )}
-              <p className="muted">위치 {s.x}, {s.y} · 크기 {s.w}×{s.h} (0~1000)</p>
+              {s.teacher_id != null && (
+                <div className="row">
+                  <button className="btn" onClick={() => rotate(sel)}>↻ 90° 돌리기 (R)</button>
+                  <span className="muted">의자 쪽: {CHAIR_SIDE[s.rot ?? 0]}</span>
+                </div>
+              )}
+              <p className="muted">
+                위치 {s.x}, {s.y}{s.teacher_id == null ? ` · 크기 ${s.w}×${s.h}` : " · 책상 크기 고정"} (0~1000)
+              </p>
               <button className="btn danger" onClick={() => { setSeats((ss) => ss.filter((_, i) => i !== sel)); setSel(null); }}>
                 상자 지우기
               </button>

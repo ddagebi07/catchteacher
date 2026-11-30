@@ -1,5 +1,5 @@
 import type { Seat, TeacherStatus } from "../api/types";
-import { statusView } from "./common";
+import { noteText, statusView } from "./common";
 import "./seatmap.css";
 
 /**
@@ -41,8 +41,9 @@ export function SeatMap({
           );
         }
         return (
-          <div key={s.id ?? i} className="seat-slot" style={style}>
+          <div key={s.id ?? i} className={`seat-slot rot-${s.rot ?? 0}`} style={style}>
             <TeacherBox t={t} onPick={onPick} big={big} fill />
+            <span className="seat-chair" aria-hidden />
           </div>
         );
       })}
@@ -67,11 +68,12 @@ function TeacherBox({
     <>
       <span className="seat-name">{t.name}</span>
       <span className={`badge ${v.tone}`}>{v.text}</span>
+      {t.note && <span className="seat-note">{t.note}</span>}
     </>
   );
   if (!onPick) return <div className={cls}>{body}</div>;
   return (
-    <button type="button" className={cls} onClick={() => onPick(t)} aria-label={`${t.name} 선생님, ${v.text}`}>
+    <button type="button" className={cls} onClick={() => onPick(t)} aria-label={`${t.name} 선생님, ${v.text}${t.note ? `, ${noteText(t)}` : ""}`}>
       {body}
     </button>
   );

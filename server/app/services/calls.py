@@ -141,6 +141,8 @@ def create(
     queue_event(db, "call.created", data, events.any_of(events.teacher_devices(teacher.id), events.device(origin.id)))
     if shown:
         queue_event(db, "call.alert", data, events.office_displays(teacher.office_id))
+    call.next_announce_at = first_announce_at(settings, now, teacher_reachable=events.broker.connected(
+        events.teacher_devices(teacher.id)))
     log.info("호출 생성: call=%s teacher=%s student=%s", call.id, teacher.id, mask_student_id(student_id))
     return call
 
@@ -153,7 +155,7 @@ def respond(db: Session, call_id: str, device: Device, action: str) -> Call:
     res = db.execute(
         update(Call)
         .where(Call.id == call_id, Call.status == "PENDING")
-        .values(status=RESPOND[action], responded_at=now, responded_device_id=device.id, next_escalation_at=None)
+        .values(status=RESPOND[action], responded_at=now, responded_device_id=device.id, next_escalation_at=None, next_announce_at=None)
     )
     if res.rowcount != 1:
         raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
@@ -171,13 +173,52 @@ def cancel(db: Session, call_id: str, device: Device) -> Call:
         raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
     res = db.execute(
         update(Call).where(Call.id == call_id, Call.status == "PENDING")
-        .values(status="CANCELLED", responded_at=clock.now(), next_escalation_at=None)
+        .values(status="CANCELLED", responded_at=clock.now(), next_escalation_at=None, next_announce_at=None)
     )
     if res.rowcount != 1:
         raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
     db.refresh(call)
     notify_closed(db, call)
     return call
+
+
+def first_announce_at(settings: Settings, now, *, teacher_reachable: bool):
+    """교무실 공용 화면 음성 안내의 첫 시점(BOARD_TTS_MODE). None이면 읽지 않는다."""
+    mode = settings.BOARD_TTS_MODE
+    if mode == "unanswered":
+        return now + timedelta(seconds=settings.BOARD_TTS_DELAY_S)
+    if mode == "immediate" or (mode == "unreachable" and not teacher_reachable):
+        return now
+    return None
+
+
+def announce_due(db: Session, settings: Settings) -> int:
+    """음성 안내 시점이 된 대기 호출을 교무실 공용 화면에 보낸다(call.announce). 스케줄러가 1초마다 부른다."""
+    now = clock.now()
+    rows = db.execute(
+        select(Call.id, Call.announce_count).where(
+            Call.status == "PENDING", Call.next_announce_at.is_not(None), Call.next_announce_at <= now
+        )
+    ).all()
+    repeat = settings.BOARD_TTS_REPEAT if settings.BOARD_TTS_MODE == "unanswered" else 1
+    n = 0
+    for cid, count in rows:
+        count += 1
+        nxt = now + timedelta(seconds=settings.BOARD_TTS_DELAY_S) if count < repeat else None
+        res = db.execute(
+            update(Call).where(Call.id == cid, Call.status == "PENDING", Call.announce_count == count - 1)
+            .values(announce_count=count, next_announce_at=nxt)
+        )
+        if res.rowcount != 1:
+            continue
+        n += 1
+        call = db.get(Call, cid)
+        db.refresh(call)
+        teacher = db.get(Teacher, call.teacher_id)
+        data = to_dict(call, teacher)
+        data["announce_count"] = count
+        queue_event(db, "call.announce", data, events.office_displays(teacher.office_id))
+    return n
 
 
 def expire_due(db: Session) -> int:
@@ -188,7 +229,7 @@ def expire_due(db: Session) -> int:
     for cid in ids:
         res = db.execute(
             update(Call).where(Call.id == cid, Call.status == "PENDING")
-            .values(status="EXPIRED", responded_at=now, next_escalation_at=None)
+            .values(status="EXPIRED", responded_at=now, next_escalation_at=None, next_announce_at=None)
         )
         if res.rowcount != 1:
             continue

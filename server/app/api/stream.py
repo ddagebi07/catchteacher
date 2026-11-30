@@ -33,7 +33,7 @@ def _layouts(db: Session, office_ids: list[int]) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {str(i): [] for i in office_ids}
     for s in db.scalars(select(Seat).where(Seat.office_id.in_(office_ids)).order_by(Seat.id)).all():
         out[str(s.office_id)].append(
-            {"id": s.id, "teacher_id": s.teacher_id, "label": s.label, "x": s.x, "y": s.y, "w": s.w, "h": s.h}
+            {"id": s.id, "teacher_id": s.teacher_id, "label": s.label, "x": s.x, "y": s.y, "w": s.w, "h": s.h, "rot": s.rot}
         )
     return out
 

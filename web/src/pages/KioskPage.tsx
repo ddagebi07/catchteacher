@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, StatusBadge, elapsed, statusView, useClock } from "../components/common";
+import { ConnBanner, Sheet, StatusBadge, elapsed, noteText, statusView, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
@@ -113,7 +113,7 @@ export function KioskPage() {
 
 function Clock() {
   const now = useClock(10_000);
-  return <span className="muted">{now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</span>;
+  return <span className="muted">{now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>;
 }
 
 function KioskSheet({
@@ -128,11 +128,14 @@ function KioskSheet({
   const t = fresh(step.t);
   const home = () => setStep({ k: "home" });
   const header = (
-    <div className="row kiosk-sheet-head">
-      <span className="chip-icon">{t.name.slice(0, 1)}</span>
-      <h2>{t.name} 선생님</h2>
-      <StatusBadge t={t} />
-    </div>
+    <>
+      <div className="row kiosk-sheet-head">
+        <span className="chip-icon">{t.name.slice(0, 1)}</span>
+        <h2>{t.name} 선생님</h2>
+        <StatusBadge t={t} />
+      </div>
+      {t.note && <div className="kiosk-note" aria-label="선생님 메시지">💬 {noteText(t)}</div>}
+    </>
   );
 
   if (step.k === "unavailable") {

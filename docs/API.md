@@ -71,7 +71,7 @@ flowchart LR
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ (재실은 교사 수동 전환만) |
 | `GET /api/offices/{id}/layout` | 모든 기기 | ✅ 자리 배치 |
 | `GET /api/admin/teachers` | admin | ✅ |
-| `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트 |
+| `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트. 교사 책상은 `rot`만 보내면 서버가 고정 크기로 정함(응답의 `desk`) |
 | `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |
 | `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |
 | `POST /api/calls/{id}/cancel` | 만든 기기 | ✅ |
@@ -80,8 +80,9 @@ flowchart LR
 | `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |
 | `PUT /api/teacher/presence` | teacher | ✅ PRESENT/AWAY. AUTO는 ⏳ (M2) |
 | `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
+| `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
-| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive |
+| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 공용 화면에는 음성 안내 시점에 `call.announce` |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |
 | `POST·DELETE /api/push/fcm` | teacher_app | ⏳ (M7b) |

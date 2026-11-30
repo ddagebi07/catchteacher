@@ -11,3 +11,4 @@
 .board-call-teacher { font-size: 5vw; font-weight: 700; line-height: 1.15; }
 .board-call-detail { font-size: 2.6vw; opacity: 0.95; margin-top: 0.6vw; }
 .board-page .banner { font-size: 2vw; }
+.board-test { align-self: flex-end; margin-top: auto; }

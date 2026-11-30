@@ -14,6 +14,14 @@ export function statusView(t: Pick<TeacherStatus, "status" | "call_mode" | "unre
   return { text: "재실", tone: "success" };
 }
 
+/** 상태 메시지와 자동 해제 시각. "회의 중 · 13:00까지" */
+export function noteText(t: Pick<TeacherStatus, "note" | "note_until">): string {
+  if (!t.note) return "";
+  if (!t.note_until) return t.note;
+  const until = new Date(t.note_until).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+  return `${t.note} · ${until}까지`;
+}
+
 export function StatusBadge({ t }: { t: Pick<TeacherStatus, "status" | "call_mode" | "unresponsive"> }) {
   const v = statusView(t);
   return <span className={`badge ${v.tone}`}>{v.text}</span>;
@@ -55,6 +63,6 @@ export function elapsed(fromIso: string, now: Date) {
 }
 
 export function hhmm(iso: string) {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  // 학교 시각(서울)으로. 기기 시간대 설정이 틀려도 같게 보인다.
+  return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
 }

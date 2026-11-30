@@ -85,6 +85,8 @@ class TeacherStatusOut(BaseModel):
     call_mode: CallMode
     callable: bool
     unresponsive: bool
+    note: str = ""
+    note_until: datetime | None = None
 
 
 # ── 호출 ───────────────────────────────────────────
@@ -146,6 +148,15 @@ class PresenceOut(BaseModel):
     call_mode_expires_at: datetime | None = None
     presence_expires_at: datetime | None = None
     callable: bool
+    note: str = ""
+    note_until: datetime | None = None
+
+
+class NoteIn(Strict):
+    """교사 상태 메시지. 빈 문자열이면 지운다. until이 있으면 그 시각에 자동으로 지운다."""
+
+    text: str = Field(default="", max_length=30)
+    until: datetime | None = None
 
 
 class CallRuleItem(Strict):
@@ -253,8 +264,10 @@ class SeatIn(Strict):
     label: str = Field(default="", max_length=30)
     x: int = Field(ge=0, le=999)
     y: int = Field(ge=0, le=999)
-    w: int = Field(ge=10, le=1000)
-    h: int = Field(ge=10, le=1000)
+    # 교사 책상은 크기가 고정이라 w, h를 무시하고 rot로 정한다. 이름표 상자는 w, h가 필요하다.
+    w: int | None = Field(default=None, ge=10, le=1000)
+    h: int | None = Field(default=None, ge=10, le=1000)
+    rot: Literal[0, 90, 180, 270] = 0
 
 
 class SeatOut(BaseModel):
@@ -265,11 +278,22 @@ class SeatOut(BaseModel):
     y: int
     w: int
     h: int
+    rot: int = 0
+
+
+class DeskSize(BaseModel):
+    """교사 책상 크기(0~1000 단위). rot가 90·270이면 w90, h90."""
+
+    w0: int
+    h0: int
+    w90: int
+    h90: int
 
 
 class LayoutOut(BaseModel):
     office_id: int
     seats: list[SeatOut]
+    desk: DeskSize
 
 
 class LayoutIn(Strict):

@@ -29,3 +29,16 @@ button.seat.teacher { cursor: pointer; }
 .seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--gap-card); }
 .seat-grid .seat { min-height: 96px; }
 .seat-grid.big { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+
+/* 상태 메시지: 상자 안에서 한 줄로 줄인다 */
+.seat-note {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-sm); color: var(--text-secondary);
+}
+.seat.big .seat-note { font-size: var(--text-lg); }
+/* 책상 방향: 의자 쪽 가장자리에 막대. 크기는 고정, 글자는 늘 바로 선다. */
+.seat-chair { position: absolute; background: var(--border-strong); border-radius: 999px; pointer-events: none; }
+.rot-0 .seat-chair { left: 30%; right: 30%; bottom: 0; height: 4px; }
+.rot-180 .seat-chair { left: 30%; right: 30%; top: 0; height: 4px; }
+.rot-90 .seat-chair { top: 30%; bottom: 30%; left: 0; width: 4px; }
+.rot-270 .seat-chair { top: 30%; bottom: 30%; right: 0; width: 4px; }

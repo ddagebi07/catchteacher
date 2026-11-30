@@ -45,3 +45,45 @@ export function chime(times = 2): boolean {
   }
   return true;
 }
+
+// ── 음성 안내(TTS): 브라우저 내장 speechSynthesis. 언제 읽을지는 서버가 정한다(call.announce). ──
+export function ttsSupported(): boolean {
+  return typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+}
+
+function koreanVoice(): SpeechSynthesisVoice | undefined {
+  return window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("ko"));
+}
+
+/** 한국어 음성이 있는지. 목록이 늦게 오는 브라우저가 있어 최대 1.5초 기다린다. */
+export async function hasKoreanVoice(): Promise<boolean> {
+  if (!ttsSupported()) return false;
+  if (koreanVoice()) return true;
+  await new Promise<void>((r) => {
+    const t = setTimeout(r, 1500);
+    window.speechSynthesis.addEventListener("voiceschanged", () => { clearTimeout(t); r(); }, { once: true });
+  });
+  return !!koreanVoice();
+}
+
+export function speak(text: string): boolean {
+  if (!ttsSupported()) return false;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ko-KR";
+  const v = koreanVoice();
+  if (v) u.voice = v;
+  u.rate = 0.9;
+  window.speechSynthesis.speak(u);
+  return true;
+}
+
+// 받침이 있으면 "으로", 없거나 ㄹ이면 "로"
+const CATEGORY_WITH_PARTICLE: Record<string, string> = {
+  question: "질문으로", consult: "상담으로", submit: "제출로", etc: "용건으로",
+};
+
+/** "예시교사1 선생님, 학번 1 0 2 0 3 학생이 질문으로 찾습니다." 학번은 한 자리씩 읽는다. */
+export function announcementText(c: { teacher_name?: string; student_id?: string | null; category: string }): string {
+  const who = c.student_id ? `학번 ${c.student_id.split("").join(" ")} 학생이` : "학생이";
+  return `${c.teacher_name ?? ""} 선생님, ${who} ${CATEGORY_WITH_PARTICLE[c.category] ?? ""} 찾습니다.`;
+}

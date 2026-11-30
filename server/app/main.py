@@ -24,18 +24,21 @@ from app.schemas import Health
 log = logging.getLogger("teachercall")
 
 
-def _tick() -> None:
+def _tick(settings: Settings) -> None:
     from app.services import calls as call_service
+    from app.services import presence as presence_service
 
     with session_scope() as db:
         call_service.expire_due(db)
+        call_service.announce_due(db, settings)
+        presence_service.expire_notes(db)
 
 
-async def _scheduler(stop: asyncio.Event) -> None:
+async def _scheduler(stop: asyncio.Event, settings: Settings) -> None:
     """1초마다 DB에서 기한이 지난 항목을 처리한다(PLAN 3.3). 타이머를 메모리에만 두지 않는다."""
     while not stop.is_set():
         try:
-            await asyncio.to_thread(_tick)
+            await asyncio.to_thread(_tick, settings)
         except Exception:  # noqa: BLE001
             log.exception("스케줄러 오류")
         with contextlib.suppress(TimeoutError):
@@ -48,7 +51,7 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         stop = asyncio.Event()
-        task = asyncio.create_task(_scheduler(stop)) if run_scheduler else None
+        task = asyncio.create_task(_scheduler(stop, settings)) if run_scheduler else None
         yield
         stop.set()
         if task:

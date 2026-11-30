@@ -177,6 +177,9 @@ class Presence(Base):
     call_mode: Mapped[str] = mapped_column(String(10))
     call_mode_source: Mapped[str] = mapped_column(String(10))
     changed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    # 교사가 직접 쓰는 상태 메시지(예: "회의 중", "13시 복귀"). 학생·복도 화면에 보인다. 사용자 지시 2026-11-30.
+    note: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    note_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class TimetableEntry(Base):
@@ -224,6 +227,9 @@ class Call(Base):
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     level: Mapped[int] = mapped_column(Integer, default=0)
     next_escalation_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 교무실 공용 화면 음성 안내(TTS). 시점은 서버가 정한다(BOARD_TTS_*).
+    next_announce_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    announce_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     responded_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"))
     origin_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
@@ -307,6 +313,7 @@ class Seat(Base):
     __table_args__ = (
         CheckConstraint("x >= 0 AND y >= 0 AND w > 0 AND h > 0", name="ck_seats_geom"),
         CheckConstraint("x + w <= 1000 AND y + h <= 1000", name="ck_seats_bounds"),
+        CheckConstraint("rot IN (0, 90, 180, 270)", name="ck_seats_rot"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
@@ -316,6 +323,8 @@ class Seat(Base):
     y: Mapped[int] = mapped_column(Integer)
     w: Mapped[int] = mapped_column(Integer)
     h: Mapped[int] = mapped_column(Integer)
+    # 교사 책상 방향(시계 방향 각도). 의자 쪽: 0=아래, 90=왼쪽, 180=위, 270=오른쪽. 책상 크기는 고정(layout.desk_size).
+    rot: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class AuditLog(Base):
