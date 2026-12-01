@@ -27,7 +27,7 @@ def test_download_roundtrip(world, bare_client):
         res = bare_client.post(f"/api/admin/csv/{kind}", json={"content": text, "dry_run": True}, headers=h).json()
         assert (res["added"], res["changed"], res["removed"]) == ([], [], []), kind
     tt = bare_client.get("/api/admin/csv/timetable", headers=h).text
-    assert "예시교사1,1,2" in tt
+    assert tt.startswith("\ufeff선생님,월,화,수,목,금") and "예시교사1,1 2,,3,," in tt
 
 
 def test_upload_preview_then_apply_updates_presence(world, bare_client):
@@ -35,18 +35,18 @@ def test_upload_preview_then_apply_updates_presence(world, bare_client):
     h = w["admin"]
     clock.set_now(datetime(2027, 3, 9, 11, 10, tzinfo=clock.TZ))  # 화 3교시
     db = w["db"]
-    content = "teacher,weekday,period\n예시교사1,2,6\n"
+    content = "선생님,월,화,수,목,금\n예시교사1,,3,,,\n"
     r = bare_client.post("/api/admin/csv/timetable", json={"content": content, "dry_run": True}, headers=h)
     res = r.json()
     assert r.status_code == 200 and res["applied"] is False
-    assert any("예시교사1 요일 2" in x for x in res["added"]) and res["removed"]
+    assert "예시교사1 화 3교시" in res["added"] and res["removed"]
     db.expire_all()
-    assert "예시교사1,2,6" not in bare_client.get("/api/admin/csv/timetable", headers=h).text  # 미리 보기는 그대로
+    assert "예시교사1,1 2,,3,," in bare_client.get("/api/admin/csv/timetable", headers=h).text  # 미리 보기는 그대로
 
     r = bare_client.post("/api/admin/csv/timetable", json={"content": content, "dry_run": False}, headers=h)
     assert r.json()["applied"] is True
     db.expire_all()
-    assert bare_client.get("/api/admin/csv/timetable", headers=h).text.strip().endswith("예시교사1,2,6")
+    assert "예시교사1,,3,,," in bare_client.get("/api/admin/csv/timetable", headers=h).text
     # 반영하면 바로 재실을 다시 계산한다
     assert ps.get(db, w["t1"].id).status == "IN_CLASS"
 
@@ -60,5 +60,5 @@ def test_invalid_csv_changes_nothing(world, bare_client):
     err = r.json()["error"]
     assert err["code"] == "invalid_csv" and len(err["details"]) >= 2
     r = bare_client.post("/api/admin/csv/periods", json={"content": "wrong,header\n", "dry_run": True}, headers=h)
-    assert r.status_code == 400 and "머리글" in r.json()["error"]["details"][0]
+    assert r.status_code == 400 and "요일,교시,시작,끝" in r.json()["error"]["details"][0]
     assert bare_client.get("/api/admin/csv/timetable", headers=h).text == before

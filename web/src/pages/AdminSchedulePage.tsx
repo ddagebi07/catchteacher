@@ -8,24 +8,41 @@ import "./admin.css";
 type Kind = "timetable" | "periods" | "calendar";
 interface Result { applied: boolean; added: string[]; changed: string[]; removed: string[]; notes: string[] }
 
-const KINDS: { kind: Kind; title: string; desc: string; example: string }[] = [
+const KINDS: { kind: Kind; title: string; file: string; desc: string; example: string; tips: string[] }[] = [
   {
     kind: "timetable",
     title: "선생님 시간표",
-    desc: "선생님별 수업 칸. 수업 시간에는 자동으로 '수업 중', 그 밖의 근무 시간에는 '재실'로 바뀝니다. 파일에 없는 칸은 지워집니다.",
-    example: "teacher,weekday,period\n홍길동,1,2   ← 월요일(1) 순번 2(1교시)",
+    file: "시간표.csv",
+    desc: "선생님 한 줄에 요일 칸이 있는 표입니다. 칸에는 그 요일에 수업하는 교시 번호를 적습니다.",
+    example: "선생님,월,화,수,목,금\n홍길동,1 3,2,,5 6,\n김철수,,4,1 2,,3",
+    tips: [
+      "번호는 띄어쓰기나 쉼표로 나눕니다(1 3 또는 1,3). 수업이 없으면 비워 둡니다.",
+      "내려받으면 명단의 모든 선생님이 들어 있어 그대로 채우면 됩니다.",
+      "파일에 없는 선생님·칸의 수업은 지워집니다. 선생님은 명단 화면에 먼저 있어야 합니다.",
+    ],
   },
   {
     kind: "periods",
-    title: "교시(하루 시간 칸)",
-    desc: "요일별 교시와 쉬는 시간·점심·방과 후. kind는 class, break, lunch, after 중 하나. period는 그날의 순번입니다.",
-    example: "weekday,period,kind,label,start,end\n1,2,class,1교시,09:00,09:50",
+    title: "교시표(하루 시간)",
+    file: "교시표.csv",
+    desc: "하루의 교시와 쉬는 시간입니다. 요일이 같은 시간표면 한 줄로 묶습니다.",
+    example: "요일,교시,시작,끝\n월~금,조회,08:30,09:00\n월~금,1,09:00,09:50\n월~금,쉬는 시간,09:50,10:00\n월~금,점심,12:50,13:40\n수,7,15:40,16:30",
+    tips: [
+      "교시가 숫자면 수업, '점심'은 점심, '방과 후'는 방과 후, 그 밖의 이름(조회, 쉬는 시간)은 쉬는 시간입니다.",
+      "요일은 월, 월~금, 월수금, 평일처럼 적습니다. 시각은 24시간제(13:40)입니다.",
+      "칸을 더하거나 빼도 선생님 시간표는 같은 교시 번호를 그대로 따라갑니다.",
+    ],
   },
   {
     kind: "calendar",
     title: "학사일정(휴일·요일 바꿈)",
-    desc: "휴일은 하루 종일 '부재'. use_weekday는 그날을 지정한 요일 시간표로 운영합니다(토요일 수업일 등).",
-    example: "date,type,use_weekday\n2027-05-05,holiday,\n2027-05-08,use_weekday,1",
+    file: "학사일정.csv",
+    desc: "평소와 다르게 운영하는 날만 적습니다. 휴일은 하루 종일 '부재'로 보입니다.",
+    example: "날짜,운영\n2027-05-05,휴일\n2027-05-08,월요일 시간표",
+    tips: [
+      "운영에는 '휴일' 또는 '○요일 시간표'를 적습니다(토요일 수업일, 요일 바꿈 등).",
+      "날짜는 2027-05-05처럼 적습니다. 주말은 적지 않아도 쉬는 날입니다.",
+    ],
   },
 ];
 
@@ -45,8 +62,8 @@ export function AdminSchedulePage() {
       <AdminNav />
       <div className="topbar"><h1>시간표</h1></div>
       <p className="muted">
-        내려받아 엑셀에서 고친 뒤 다시 올리면 됩니다. 요일은 1=월 … 7=일, 시각은 24시간제(09:00)로 적습니다.
-        근무 시간 밖과 주말은 '부재'로 보입니다. 선생님이 교사 화면에서 직접 바꾸면 다음 교시까지 그 값이 먼저입니다.
+        지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올리면 됩니다(엑셀의 CSV 저장 그대로 됩니다). 올리면 바뀌는 내용을 먼저 보여 주고, '반영'을 눌러야 저장합니다.
+        근무 시간의 수업 교시는 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀝니다.
       </p>
       <div className="csv-grid">
         {KINDS.map((k) => <CsvCard key={k.kind} {...k} />)}
@@ -55,7 +72,7 @@ export function AdminSchedulePage() {
   );
 }
 
-function CsvCard({ kind, title, desc, example }: { kind: Kind; title: string; desc: string; example: string }) {
+function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title: string; file: string; desc: string; example: string; tips: string[] }) {
   const [content, setContent] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<Result | null>(null);
@@ -107,7 +124,7 @@ function CsvCard({ kind, title, desc, example }: { kind: Kind; title: string; de
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${kind}.csv`;
+      a.download = file;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -120,7 +137,8 @@ function CsvCard({ kind, title, desc, example }: { kind: Kind; title: string; de
     <section className="card stack" aria-label={title}>
       <h2>{title}</h2>
       <p className="muted">{desc}</p>
-      <pre className="csv-example">{example}</pre>
+      <CsvExample text={example} />
+      <ul className="csv-tips">{tips.map((t, i) => <li key={i}>{t}</li>)}</ul>
       <div className="row">
         <button className="btn" onClick={download}>⬇ 지금 내용 내려받기</button>
         <label className="btn csv-pick">
@@ -152,6 +170,19 @@ function CsvCard({ kind, title, desc, example }: { kind: Kind; title: string; de
         </div>
       )}
     </section>
+  );
+}
+
+/** 예시를 표로 보여 준다(CSV 그대로보다 읽기 쉽게). */
+function CsvExample({ text }: { text: string }) {
+  const [head, ...rows] = text.split("\n").map((l) => l.split(","));
+  return (
+    <div className="csv-example" aria-label="예시">
+      <table>
+        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{head.map((_, j) => <td key={j}>{r[j] ?? ""}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 

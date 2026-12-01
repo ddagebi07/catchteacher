@@ -9,6 +9,9 @@ import "./kiosk.css";
 // 복도 단말기(PLAN 6.0.1 /kiosk): 현황 → 교사 선택 → 용건 → 학번 → 결과. 30초 무조작이면 처음으로.
 const IDLE_RESET_MS = 30_000;
 const RESULT_SHOW_MS = 5_000;
+// '선생님께 알렸어요' 창은 이만큼 뒤 저절로 닫힌다(사용자 지시 2026-12-01). 호출은 그대로 기다리고,
+// 선생님이 응답하면 처음 화면에서 결과 창을 다시 띄운다.
+const WAITING_SHOW_MS = 15_000;
 
 type Step =
   | { k: "home" }
@@ -24,11 +27,16 @@ export function KioskPage() {
   stepRef.current = step;
   const [officeId, setOfficeId] = useState<number | null>(null);
 
+  // 이 단말기에서 만든 대기 호출(대기 창을 닫은 뒤에도 결과를 보여 주려고 기억한다)
+  const myCalls = useRef(new Map<string, TeacherStatus>());
   const onEvent = useCallback((e: LiveEvent) => {
     const s = stepRef.current;
-    if (e.type === "call.closed" && s.k === "waiting" && e.data.id === s.call.id) {
-      setStep({ k: "result", t: s.t, call: e.data });
-    }
+    if (e.type !== "call.closed") return;
+    const t = myCalls.current.get(e.data.id);
+    if (!t) return;
+    myCalls.current.delete(e.data.id);
+    if (s.k === "waiting" && e.data.id === s.call.id) setStep({ k: "result", t: s.t, call: e.data });
+    else if (s.k === "home" && e.data.status !== "CANCELLED") setStep({ k: "result", t, call: e.data });
   }, []);
   const { snap, conn } = useLive(onEvent);
 
@@ -40,7 +48,7 @@ export function KioskPage() {
     window.addEventListener("keydown", touch);
     const t = window.setInterval(() => {
       const s = stepRef.current;
-      if (s.k !== "home" && s.k !== "waiting" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
+      if (s.k !== "home" && s.k !== "waiting" && s.k !== "result" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
     }, 1000);
     return () => {
       window.removeEventListener("pointerdown", touch);
@@ -49,10 +57,11 @@ export function KioskPage() {
     };
   }, []);
 
-  // 결과 화면은 5초 뒤 자동으로 닫는다(하단 막대가 차오름)
+  // 결과 창은 5초, 대기 창은 15초 뒤 자동으로 닫는다(하단 막대가 차오름)
   useEffect(() => {
-    if (step.k !== "result") return;
-    const t = window.setTimeout(() => setStep({ k: "home" }), RESULT_SHOW_MS);
+    if (step.k === "waiting") myCalls.current.set(step.call.id, step.t);
+    if (step.k !== "result" && step.k !== "waiting") return;
+    const t = window.setTimeout(() => setStep({ k: "home" }), step.k === "result" ? RESULT_SHOW_MS : WAITING_SHOW_MS);
     return () => window.clearTimeout(t);
   }, [step]);
 
@@ -103,7 +112,7 @@ export function KioskPage() {
       <SeatMap seats={seats} teachers={teachers} onPick={pick} />
 
       {step.k !== "home" && (
-        <Sheet onClose={() => step.k !== "waiting" && setStep({ k: "home" })}>
+        <Sheet onClose={() => setStep({ k: "home" })}>
           <KioskSheet step={step} setStep={setStep} fresh={fresh} />
         </Sheet>
       )}
@@ -288,7 +297,14 @@ function Waiting({
         <div className="banner warning">선생님 기기에 연결되지 않았습니다. 응답이 늦을 수 있어요.</div>
       )}
       {err && <div className="banner danger">{err}</div>}
-      <button className="btn danger block" onClick={cancel}>호출 취소</button>
+      <p className="muted">창을 닫아도 호출은 그대로예요. 선생님이 응답하면 이 화면에 알려 드려요.</p>
+      <div className="row kiosk-actions">
+        <button className="btn primary" onClick={() => setStep({ k: "home" })}>닫기</button>
+        <button className="btn danger" onClick={cancel}>호출 취소</button>
+      </div>
+      <div className="kiosk-autoclose" aria-hidden="true">
+        <span style={{ animationDuration: `${WAITING_SHOW_MS}ms` }} />
+      </div>
     </div>
   );
 }

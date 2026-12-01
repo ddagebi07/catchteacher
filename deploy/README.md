@@ -42,11 +42,11 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 1. 명단 올리기. 실제 명단은 git에 넣지 않고 서버에서 직접 만든다. Session Manager에서 붙여 넣는다.
    ```
    sudo tee /var/lib/teachercall/import/offices.csv >/dev/null <<'CSV'
-   name
+   교무실
    교무실A
    CSV
    sudo tee /var/lib/teachercall/import/teachers.csv >/dev/null <<'CSV'
-   name,office
+   선생님,교무실
    홍길동,교무실A
    CSV
    sudo chown teachercall /var/lib/teachercall/import/*.csv
@@ -65,7 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 
 명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음). 같은 화면에서 특정 선생님에게 관리자 권한을 주면, 그 선생님의 교사 화면에 '관리' 버튼이 생긴다.
 
-4. 시간표. 관리자 화면 `/admin/schedule`에서 교시(periods), 선생님 시간표(timetable), 학사일정(calendar) CSV를 올린다. 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
+4. 시간표. 관리자 화면 `/admin/schedule`에서 선생님 시간표, 교시표, 학사일정 CSV를 올린다. 양식 예시는 화면에 표로 나온다(예: 시간표는 `선생님,월,화,수,목,금` 머리글에 칸마다 수업 교시 번호). 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
 
 ## 자동 업데이트
 

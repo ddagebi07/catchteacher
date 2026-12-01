@@ -18,6 +18,8 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import csvforms
+from app.csvforms import day_name
 from app.models import PERIOD_KINDS, CalendarDay, CallRule, Office, Period, Teacher, TimetableEntry
 
 HEADERS = {
@@ -26,6 +28,15 @@ HEADERS = {
     "periods": ["weekday", "period", "kind", "label", "start", "end"],
     "timetable": ["teacher", "weekday", "period"],
     "calendar": ["date", "type", "use_weekday"],
+}
+
+
+EXAMPLE_HEADER = {
+    "offices": "교무실",
+    "teachers": "선생님,교무실",
+    "periods": "요일,교시,시작,끝",
+    "timetable": "선생님,월,화,수,목,금",
+    "calendar": "날짜,운영",
 }
 
 
@@ -62,13 +73,19 @@ def read_csv(path: Path | str, kind: str) -> list[tuple[int, dict[str, str]]]:
 def parse_csv(text: str, kind: str) -> list[tuple[int, dict[str, str]]]:
     """CSV 글자열을 행 목록으로. 관리자 웹 올리기도 이 함수를 쓴다."""
     text = text.removeprefix("\ufeff")
+    try:
+        converted = csvforms.convert(text, kind, HEADERS[kind])
+    except csvforms.FormError as e:
+        raise ImportError_(e.errors) from e
+    if converted is not None:
+        return converted
     reader = csv.reader(io.StringIO(text))
     try:
         header = [h.strip() for h in next(reader)]
     except StopIteration as e:
         raise ImportError_(["빈 파일입니다"]) from e
     if header != HEADERS[kind]:
-        raise ImportError_([f"머리글이 다릅니다. 기대: {','.join(HEADERS[kind])} / 실제: {','.join(header)}"])
+        raise ImportError_([f"첫 줄(머리글)이 양식과 다릅니다. 이렇게 시작해야 합니다: {EXAMPLE_HEADER[kind]} / 지금: {','.join(header)}"])
     rows = []
     for lineno, rec in enumerate(reader, start=2):
         if not any(c.strip() for c in rec):
@@ -227,7 +244,7 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
         spans.sort()
         for (s1, e1, l1), (s2, _e2, l2) in zip(spans, spans[1:], strict=False):
             if s2 < e1:
-                errors.append(f"요일 {wd}: {l1}행과 {l2}행의 시간이 겹칩니다")
+                errors.append(f"{day_name(wd)}요일: {l1}행과 {l2}행의 시간이 겹칩니다")
     if errors:
         raise ImportError_(errors)
 
@@ -239,16 +256,16 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
     affected_rules = 0
     for key, v in sorted(wanted.items()):
         p = existing.get(key)
-        desc = f"요일 {key[0]} 순번 {key[1]} {v['label']}({v['kind']}) {v['start_time']:%H:%M}-{v['end_time']:%H:%M}"
+        desc = f"{day_name(key[0])} {v['label']} {v['start_time']:%H:%M}~{v['end_time']:%H:%M}"
         if p is None:
             plan.added.append(desc)
         elif (p.kind, p.label, p.start_time, p.end_time) != (v["kind"], v["label"], v["start_time"], v["end_time"]):
-            plan.changed.append(f"{desc} (이전: {p.label}({p.kind}) {p.start_time:%H:%M}-{p.end_time:%H:%M})")
+            plan.changed.append(f"{desc} (이전: {p.label} {p.start_time:%H:%M}~{p.end_time:%H:%M})")
             affected_rules += rules_by_period.get(p.id, 0)
     removed_ids = []
     for key, p in sorted(existing.items()):
         if key not in wanted:
-            plan.removed.append(f"요일 {key[0]} 순번 {key[1]} {p.label}")
+            plan.removed.append(f"{day_name(key[0])} {p.label} {p.start_time:%H:%M}~{p.end_time:%H:%M}")
             removed_ids.append(p.id)
             affected_rules += rules_by_period.get(p.id, 0)
     if affected_rules:
@@ -256,16 +273,28 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
             f"교사 호출 설정(call_rules) {affected_rules}건이 바뀌거나 삭제되는 칸에 걸려 있습니다. "
             "삭제되는 칸의 설정은 함께 지워집니다"
         )
-    # 시간표가 class가 아닌 칸이나 사라지는 칸을 가리키게 되면 중단한다.
+    # 시간표는 "N교시"를 가리킨다. 교시표가 바뀌어 칸 순번이 달라져도 같은 교시로 옮기고,
+    # 그 교시가 없어지면 중단한다.
+    new_class = {(wd, csvforms.class_number(v["label"])): no for (wd, no), v in wanted.items()
+                 if v["kind"] == "class" and csvforms.class_number(v["label"]) is not None}
+    remap: dict[int, int] = {}
     for te in db.scalars(select(TimetableEntry)).all():
-        v = wanted.get((te.weekday, te.period_no))
-        if v is None or v["kind"] != "class":
-            errors.append(
-                f"시간표에 요일 {te.weekday} 순번 {te.period_no}이(가) 수업 칸으로 남아 있습니다. 시간표를 먼저 고치세요"
-            )
+        old = existing.get((te.weekday, te.period_no))
+        n = csvforms.class_number(old.label) if old is not None and old.kind == "class" else None
+        target = new_class.get((te.weekday, n)) if n is not None else None
+        if target is None:
+            v = wanted.get((te.weekday, te.period_no))
+            if v is not None and v["kind"] == "class":
+                continue
+            what = old.label if old is not None else f"순번 {te.period_no}"
+            errors.append(f"시간표에 {day_name(te.weekday)} {what} 수업이 남아 있는데 새 교시표에 그 교시가 없습니다. 시간표를 먼저 고치세요")
+        elif target != te.period_no:
+            remap[te.id] = target
     if errors:
         raise ImportError_(errors)
     if not dry_run:
+        for te in db.scalars(select(TimetableEntry).where(TimetableEntry.id.in_(list(remap)))).all():
+            te.period_no = remap[te.id]
         if removed_ids:
             db.execute(delete(CallRule).where(CallRule.period_id.in_(removed_ids)))
             db.execute(delete(Period).where(Period.id.in_(removed_ids)))
@@ -285,29 +314,44 @@ def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_ru
     errors: list[str] = []
     teachers = {t.name: t for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all()}
     periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period)).all()}
+    by_class = {(p.weekday, csvforms.class_number(p.label)): p for p in periods.values()
+                if p.kind == "class" and csvforms.class_number(p.label) is not None}
     wanted: dict[tuple[int, int, int], str] = {}
+    unknown: set[str] = set()
     for ln, r in rows:
         t = teachers.get(r["teacher"])
-        wd = _int(r["weekday"], 1, 7)
-        no = _int(r["period"], 1, 99)
         if t is None:
-            errors.append(f"{ln}행: 교사 '{r['teacher']}'이(가) 없습니다")
-        if wd is None or no is None:
-            errors.append(f"{ln}행: weekday(1~7)와 period(순번)를 확인하세요")
-        if t is None or wd is None or no is None:
+            if r["teacher"] not in unknown:
+                errors.append(f"{ln}행: '{r['teacher']}' 선생님이 명단에 없습니다")
+            unknown.add(r["teacher"])
             continue
-        p = periods.get((wd, no))
-        if p is None:
-            errors.append(f"{ln}행: 요일 {wd} 순번 {no} 칸이 periods에 없습니다")
-            continue
-        if p.kind != "class":
-            errors.append(f"{ln}행: 요일 {wd} 순번 {no}은(는) 수업 칸이 아닙니다({p.label})")
-            continue
+        if "class_no" in r:  # 새 양식: 선생님 × 요일 표
+            if not r["class_no"]:
+                continue  # 수업이 없는 선생님
+            wd, n = int(r["weekday"]), int(r["class_no"])
+            p = by_class.get((wd, n))
+            if p is None:
+                errors.append(f"{ln}행: {day_name(wd)}요일에 {n}교시가 교시표에 없습니다")
+                continue
+            no = p.period_no
+        else:  # 예전 양식: weekday, period(순번)
+            wd = _int(r["weekday"], 1, 7)
+            no = _int(r["period"], 1, 99)
+            if wd is None or no is None:
+                errors.append(f"{ln}행: weekday(1~7)와 period(순번)를 확인하세요")
+                continue
+            p = periods.get((wd, no))
+            if p is None:
+                errors.append(f"{ln}행: {day_name(wd)}요일 순번 {no} 칸이 교시표에 없습니다")
+                continue
+            if p.kind != "class":
+                errors.append(f"{ln}행: {day_name(wd)}요일 순번 {no}은(는) 수업 칸이 아닙니다({p.label})")
+                continue
         key = (t.id, wd, no)
         if key in wanted:
-            errors.append(f"{ln}행: 중복입니다")
+            errors.append(f"{ln}행: {t.name} {day_name(wd)} {p.label}이(가) 두 번 있습니다")
             continue
-        wanted[key] = f"{t.name} 요일 {wd} {p.label}"
+        wanted[key] = f"{t.name} {day_name(wd)} {p.label}"
     if errors:
         raise ImportError_(errors)
     existing = {(e.teacher_id, e.weekday, e.period_no): e for e in db.scalars(select(TimetableEntry)).all()}
@@ -318,7 +362,8 @@ def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_ru
             plan.added.append(desc)
     for key in sorted(existing):
         if key not in wanted:
-            plan.removed.append(f"{names.get(key[0], key[0])} 요일 {key[1]} 순번 {key[2]}")
+            p = periods.get((key[1], key[2]))
+            plan.removed.append(f"{names.get(key[0], key[0])} {day_name(key[1])} {p.label if p else f'순번 {key[2]}'}")
     if not dry_run:
         for key, e in existing.items():
             if key not in wanted:
@@ -402,29 +447,80 @@ def run_import_text(db: Session, kind: str, rows: list[tuple[int, dict[str, str]
 
 # ── 내보내기(관리자 웹 내려받기). 가져오기와 같은 머리글이라 고쳐서 다시 올릴 수 있다. ──
 def export_csv(db: Session, kind: str) -> str:
-    out = io.StringIO()
-    w = csv.writer(out, lineterminator="\r\n")
-    w.writerow(HEADERS[kind])
+    """알아보기 쉬운 새 양식(app/csvforms.py)으로 내보낸다. 그대로 고쳐서 다시 올릴 수 있다."""
+    rows: list[list[object]] = []
     if kind == "offices":
-        for o in db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name)):
-            w.writerow([o.name])
+        rows.append(csvforms.NEW_HEADERS["offices"])
+        rows += [[o.name] for o in db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name))]
     elif kind == "teachers":
         offices = {o.id: o.name for o in db.scalars(select(Office))}
-        for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)):
-            w.writerow([t.name, offices.get(t.office_id, "")])
+        rows.append(csvforms.NEW_HEADERS["teachers"])
+        rows += [[t.name, offices.get(t.office_id, "")]
+                 for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name))]
     elif kind == "periods":
-        for p in db.scalars(select(Period).order_by(Period.weekday, Period.period_no)):
-            w.writerow([p.weekday, p.period_no, p.kind, p.label, p.start_time.strftime("%H:%M"),
-                        p.end_time.strftime("%H:%M")])
+        rows.append(csvforms.NEW_HEADERS["periods"])
+        rows += _export_periods(db)
     elif kind == "timetable":
-        names = {t.id: t.name for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)))}
-        rows = [(names[e.teacher_id], e.weekday, e.period_no)
-                for e in db.scalars(select(TimetableEntry)) if e.teacher_id in names]
-        for r in sorted(rows):
-            w.writerow(r)
+        rows += _export_timetable(db)
     elif kind == "calendar":
+        rows.append(csvforms.NEW_HEADERS["calendar"])
         for c in db.scalars(select(CalendarDay).order_by(CalendarDay.date)):
-            w.writerow([c.date.isoformat(), c.type, c.use_weekday or ""])
+            op = "휴일" if c.type == "holiday" else f"{day_name(c.use_weekday or 1)}요일 시간표"
+            rows.append([c.date.isoformat(), op])
     else:
         raise KeyError(kind)
-    return out.getvalue()
+    return csvforms.write(rows)
+
+
+def _period_cells(db: Session) -> dict[int, list[tuple[str, str, str]]]:
+    """요일별 (교시 칸, 시작, 끝). 수업은 교시 번호, 나머지는 이름."""
+    out: dict[int, list[tuple[str, str, str]]] = {}
+    for wd in range(1, 8):
+        ps = db.scalars(select(Period).where(Period.weekday == wd).order_by(Period.start_time)).all()
+        n = 0
+        cells = []
+        for p in ps:
+            if p.kind == "class":
+                n += 1
+                cell = str(csvforms.class_number(p.label) or n)
+            else:
+                cell = p.label
+            cells.append((cell, p.start_time.strftime("%H:%M"), p.end_time.strftime("%H:%M")))
+        if cells:
+            out[wd] = cells
+    return out
+
+
+def _export_periods(db: Session) -> list[list[object]]:
+    """같은 시간표를 쓰는 요일은 묶는다(예: 월~금)."""
+    groups: dict[tuple, list[int]] = {}
+    cells = _period_cells(db)
+    for wd, c in cells.items():
+        groups.setdefault(tuple(c), []).append(wd)
+    rows: list[list[object]] = []
+    for c, days in sorted(groups.items(), key=lambda kv: kv[1][0]):
+        spec = csvforms.days_spec(days)
+        rows += [[spec, cell, st, en] for cell, st, en in c]
+    return rows
+
+
+def _export_timetable(db: Session) -> list[list[object]]:
+    """선생님 한 줄, 요일 칸에 수업 교시 번호. 수업이 없는 선생님도 넣어 양식으로 쓸 수 있게 한다."""
+    periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period))}
+    days = sorted({wd for wd, _ in periods} | {1, 2, 3, 4, 5})
+    ordinal: dict[tuple[int, int], int] = {}
+    for wd in days:
+        n = 0
+        for p in sorted((p for (w, _), p in periods.items() if w == wd), key=lambda p: p.start_time):
+            if p.kind == "class":
+                n += 1
+                ordinal[(wd, p.period_no)] = csvforms.class_number(p.label) or n
+    teachers = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
+    grid: dict[int, dict[int, list[int]]] = {t.id: {} for t in teachers}
+    for e in db.scalars(select(TimetableEntry)):
+        if e.teacher_id in grid and (e.weekday, e.period_no) in ordinal:
+            grid[e.teacher_id].setdefault(e.weekday, []).append(ordinal[(e.weekday, e.period_no)])
+    rows: list[list[object]] = [["선생님", *(day_name(d) for d in days)]]
+    for t in teachers:
+        rows.append([t.name, *(" ".join(str(n) for n in sorted(grid[t.id].get(d, []))) for d in days)])
+    return rows

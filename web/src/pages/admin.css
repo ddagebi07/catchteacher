@@ -44,10 +44,12 @@
 .pair-steps { margin: 0; padding-left: 20px; color: var(--text-strong); }
 /* 시간표 CSV */
 .csv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--gap-card); align-items: start; }
-.csv-example {
-  margin: 0; padding: 10px 12px; border-radius: var(--radius-input); background: var(--surface-raised);
-  color: var(--text); font-family: var(--font); font-size: var(--text-sm); white-space: pre-wrap; word-break: break-all;
-}
+.csv-example { overflow-x: auto; border-radius: var(--radius-input); background: var(--surface-raised); padding: 8px; }
+.csv-example table { border-collapse: collapse; font-size: var(--text-sm); width: 100%; }
+.csv-example th, .csv-example td { border: 1px solid var(--border-strong); padding: 4px 8px; text-align: left; white-space: nowrap; }
+.csv-example th { background: var(--surface); color: var(--text-strong); }
+.csv-example td { background: var(--surface); color: var(--text); }
+.csv-tips { margin: 0; padding-left: 20px; font-size: var(--text-sm); color: var(--text-secondary); display: flex; flex-direction: column; gap: 2px; }
 .csv-pick { display: inline-flex; align-items: center; position: relative; overflow: hidden; }
 .csv-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .csv-errors, .csv-diff { margin: 0; padding-left: 20px; font-size: var(--text-sm); max-height: 240px; overflow: auto; }
