@@ -165,6 +165,12 @@ def respond(db: Session, call_id: str, device: Device, action: str, minutes: int
         raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
     db.refresh(call)
     notify_closed(db, call)
+    if action == "decline":
+        # '어려움'을 고르면 상태가 방해금지로 바뀐다(사용자 지시 2026-12-01). PC·휴대폰·웹 모두 같다.
+        # 그때 기다리던 다른 호출은 UNAVAILABLE로 끝난다(presence.set_call_mode).
+        teacher = db.get(Teacher, call.teacher_id)
+        if teacher is not None:
+            presence_service.set_call_mode(db, teacher, "DND")
     return call
 
 

@@ -296,3 +296,29 @@ def test_respond_later_with_custom_minutes(world, bare_client):
     present(bare_client, w["teacher1"])
     cid3 = call(bare_client, w, sid="20223").json()["id"]
     assert bare_client.post(url(cid3), json={"action": "now"}, headers=w["teacher1"]).json()["later_minutes"] is None
+
+
+def test_decline_switches_teacher_to_dnd_and_closes_other_pending(world, bare_client):
+    # '어려움'을 고르면 방해금지가 되고, 그때 기다리던 다른 학생의 호출은 UNAVAILABLE로 끝난다(PC·휴대폰·웹 공통)
+    w = world
+    present(bare_client, w["teacher1"])
+    first = call(bare_client, w, sid="10215").json()["id"]
+    second = call(bare_client, w, sid="10216").json()["id"]
+    r = bare_client.post(f"/api/calls/{first}/respond", json={"action": "decline"}, headers=w["teacher1"])
+    assert r.status_code == 200 and r.json()["status"] == "DECLINED"
+    lst = bare_client.get(f"/api/offices/{w['office'].id}/teachers", headers=w["kiosk"]).json()
+    t1 = next(t for t in lst if t["id"] == w["t1"].id)
+    assert t1["status"] == "PRESENT" and t1["call_mode"] == "DND" and t1["callable"] is False
+    assert bare_client.get(f"/api/calls/{second}", headers=w["kiosk"]).json()["status"] == "UNAVAILABLE"
+    # 재실(방해금지 해제)을 누르면 다시 받는다
+    r = bare_client.put("/api/teacher/call-mode", json={"mode": "FREE"}, headers=w["teacher1"])
+    assert r.json()["callable"] is True
+
+
+def test_accept_does_not_change_call_mode(world, bare_client):
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
+    bare_client.post(f"/api/calls/{cid}/respond", json={"action": "now"}, headers=w["teacher1"])
+    lst = bare_client.get(f"/api/offices/{w['office'].id}/teachers", headers=w["kiosk"]).json()
+    assert next(t for t in lst if t["id"] == w["t1"].id)["call_mode"] == "FREE"
