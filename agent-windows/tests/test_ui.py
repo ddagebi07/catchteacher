@@ -260,3 +260,27 @@ def test_waitlist_raises_calls_tab_count_and_done_lowers_it(qapp):
     assert p.tab_buttons[1].text() == "호출 1"
     b.waitlist_done(b.state.waitlist[0].id)
     assert p.tab_buttons[1].text() == "호출"
+
+
+def test_alert_progress_bar_runs_over_30_seconds(qapp):
+    from datetime import datetime, timedelta, timezone
+
+    from catchteacher_agent.ui.alert import PROGRESS_STEPS, WAIT_S, AlertWindow, progress_value
+
+    t0 = datetime(2026, 12, 1, 5, 0, tzinfo=timezone.utc)
+    assert WAIT_S == 30
+    assert progress_value(t0, t0) == 0
+    assert progress_value(t0, t0 + timedelta(seconds=15)) == PROGRESS_STEPS // 2
+    assert progress_value(t0, t0 + timedelta(seconds=30)) == PROGRESS_STEPS
+    assert progress_value(t0, t0 + timedelta(seconds=300)) == PROGRESS_STEPS  # 넘으면 가득 찬 채
+    assert progress_value(t0, t0 - timedelta(seconds=5)) == 0  # 시계가 어긋나도 음수는 없다
+
+    b, p = make(qapp)
+    b.create_test_call()
+    a = AlertWindow(b.respond, lambda: None)
+    a.show_call(b.state.pending[0], 1)
+    assert a.bar.maximum() == PROGRESS_STEPS and a.bar.height() <= 3
+    a.show()
+    a.hide()
+    assert not a._bar_timer.isActive()  # 닫으면 타이머도 멈춘다
+    a.deleteLater()
