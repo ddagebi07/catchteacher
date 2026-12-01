@@ -96,6 +96,7 @@ export function KioskPage() {
     <main className="page wide kiosk">
       <div className="topbar">
         <h1>선생님 호출</h1>
+        <p className="muted kiosk-hint">만날 선생님을 누르세요.</p>
         <Clock />
       </div>
       <ConnBanner conn={conn} />
@@ -108,8 +109,7 @@ export function KioskPage() {
           ))}
         </div>
       )}
-      <p className="muted">만날 선생님을 누르세요.</p>
-      <SeatMap seats={seats} teachers={teachers} onPick={pick} />
+      <SeatMap seats={seats} teachers={teachers} onPick={pick} fill />
 
       {step.k !== "home" && (
         <Sheet onClose={() => setStep({ k: "home" })}>

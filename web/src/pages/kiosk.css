@@ -34,3 +34,6 @@
 }
 @keyframes kiosk-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .kiosk-actions > .btn { flex: 1; }
+/* 배치도를 크게: 안내 문구는 제목 줄에 두고, 배치도는 가운데 */
+.kiosk-hint { flex: 1; font-size: var(--text-lg); }
+.kiosk > .seat-fit { align-items: center; }
