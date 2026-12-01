@@ -115,8 +115,8 @@ def world(seeded):
     kiosk, kiosk_dev = make_device(db, "kiosk", office_id=a.id)
     board, board_dev = make_device(db, "board", office_id=a.id)
     teacher1, _ = make_device(db, "teacher_web", teacher_id=t1.id)
-    teacher1b, _ = make_device(db, "teacher_agent", teacher_id=t1.id)
+    teacher1b, agent_dev = make_device(db, "teacher_agent", teacher_id=t1.id)
     teacher2, _ = make_device(db, "teacher_web", teacher_id=t2.id)
     admin, _ = make_device(db, "admin")
     return dict(db=db, office=a, t1=t1, t2=t2, kiosk=kiosk, kiosk_dev=kiosk_dev, board=board,
-                board_dev=board_dev, teacher1=teacher1, teacher1b=teacher1b, teacher2=teacher2, admin=admin)
+                board_dev=board_dev, agent_dev=agent_dev, teacher1=teacher1, teacher1b=teacher1b, teacher2=teacher2, admin=admin)

@@ -2,7 +2,7 @@
 
 - 상태는 서버 snapshot과 SSE 이벤트로만 바뀐다. 버튼은 요청만 보내고, 서버 응답(PresenceOut)으로 화면을 바꾼다(PLAN 3.1.1).
 - 요청은 작업 스레드 하나에서 차례로 보낸다(화면이 멈추지 않게).
-- 호출이 생기면(call.created, PENDING) 바로 PC 알림을 낸다(2026-12-01 사용자 지시: PC 알림 먼저).
+- 서버가 알림 1단계로 call.alert를 보내면 PC 알림을 낸다(2026-12-01 사용자 지시: PC → 휴대폰 → 교무실 화면).
 """
 
 from __future__ import annotations
@@ -95,10 +95,13 @@ class ServerBackend(QObject):
             if data.get("id") == self.teacher_id:
                 self._emit(apply_teacher(self.state, data))
         elif name == "call.created":
+            self._emit(apply_call(self.state, data))  # 목록만(소리 없음)
+        elif name == "call.alert":
+            # 서버 알림 1단계(PLAN 3.3: PC → 휴대폰 → 교무실 화면). 소리·알림 창은 여기서만.
             self._emit(apply_call(self.state, data))
             call = call_from_dict(data)
             if call.is_pending:
-                log.info("호출 %s %s", mask_student(call.student_id), call.category)
+                log.info("호출 알림 %s %s", mask_student(call.student_id), call.category)
                 self.alert.emit(call)
         elif name == "call.closed":
             self._emit(apply_call(self.state, data))
