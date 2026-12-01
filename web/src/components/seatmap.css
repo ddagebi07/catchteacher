@@ -29,18 +29,11 @@ button.seat.teacher { cursor: pointer; }
 
 .seat-grid { display: grid; gap: max(4px, calc(var(--u) * 6)); width: 100%; height: 100%; }
 
-/* 배치도·격자 안의 글자는 상자 크기에 맞춰 줄어든다(컨테이너 단위 cqw·cqh). 이름·상태가 상자 밖으로 잘리지 않는다.
-   --n은 글자 수 기준 폭. 한 줄 폭 = 상자 폭 ÷ --n, 높이 한도 = 상자 높이의 일부. */
-.seat.fill { container-type: size; border-radius: max(5px, calc(var(--u) * 9)); }
-.seat.fill .seat-name {
-  font-size: clamp(8px, min(calc(98cqw / var(--n, 6)), 24cqh), 56px); white-space: nowrap; line-height: 1.1;
-}
-.seat.fill.big .seat-name { font-size: clamp(8px, min(calc(98cqw / var(--n, 6)), 30cqh), 96px); }
-.seat.fill .badge {
-  font-size: clamp(7px, min(calc(98cqw / var(--n, 4)), 17cqh), 34px); padding: 0.15em 0.5em; white-space: nowrap; line-height: 1.2;
-}
-.seat.fill.big .badge { font-size: clamp(7px, min(calc(98cqw / var(--n, 4)), 19cqh), 56px); }
-.seat.fill .seat-note { font-size: clamp(7px, 10cqh, 20px); }
+/* 선생님 글자는 모두 같은 크기(--fs). 가장 작은 상자에 들어가는 가장 큰 크기를 SeatMap이 정한다. 이름표 상자(fixture)만 상자마다 맞춘다. */
+.seat.fill { border-radius: max(5px, calc(var(--u) * 9)); }
+.seat.fill .seat-name { font-size: var(--fs, 16px); white-space: nowrap; line-height: 1.1; }
+.seat.fill .badge { font-size: calc(var(--fs, 16px) * 0.68); padding: 0.15em 0.5em; white-space: nowrap; line-height: 1.2; }
+.seat.fill .seat-note { font-size: calc(var(--fs, 16px) * 0.5); max-width: 100%; }
 .seat-canvas .seat.fixture { container-type: size; border-radius: max(5px, calc(var(--u) * 9)); padding: 0; }
 .seat-canvas .seat.fixture span { font-size: clamp(8px, min(calc(98cqw / var(--n, 4)), 40cqh), 40px); white-space: nowrap; }
 .seat-canvas .seat-slot { padding: calc(var(--u) * 2.5); }
