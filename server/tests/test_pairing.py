@@ -196,3 +196,41 @@ def test_name_pairing_can_be_turned_off(seeded, bare_client, settings):
     settings.NAME_PAIRING = False
     r = _by_name(bare_client, "예시교사1")
     assert r.status_code == 404
+
+
+def test_name_pairing_web_sets_cookie_and_keeps_other_devices(seeded, client, bare_client):
+    # 휴대폰 웹: 쿠키로 teacher_web이 되고, PC 앱 등록은 폐기되지 않는다(여러 대 가능)
+    agent = _by_name(bare_client, "예시교사1").json()["token"]
+    r = client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "label": "휴대폰", "client": "web"})
+    assert r.status_code == 200, r.text
+    assert r.json()["device_kind"] == "teacher_web" and r.json().get("token") is None
+    assert client.get("/api/me").json()["teacher"]["name"] == "예시교사1"
+    assert bare_client.get("/api/me", headers={"Authorization": f"Bearer {agent}"}).status_code == 200
+
+
+def test_name_pairing_web_needs_site_origin(seeded, bare_client):
+    r = bare_client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "client": "web"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+
+
+def test_name_pairing_web_duplicate_names_need_choice(seeded, client):
+    t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
+    other = seeded.scalars(select(Office).where(Office.name != "교무실A")).first()
+    twin = Teacher(office_id=other.id, name="예시교사1")
+    seeded.add(twin)
+    seeded.commit()
+    r = client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "client": "web"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ambiguous_name"
+    ok = client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "client": "web", "teacher_id": twin.id})
+    assert ok.status_code == 200 and client.get("/api/me").json()["office"]["name"] == other.name
+    assert t.id != twin.id
+
+
+def test_name_pairing_refuses_admin_teacher_on_web_and_app_but_not_agent(seeded, client, bare_client):
+    t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
+    t.is_admin = True
+    seeded.commit()
+    for c in ("web", "app"):
+        r = client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "client": c})
+        assert r.status_code == 403 and r.json()["error"]["code"] == "code_required"
+    assert _by_name(bare_client, "예시교사1").status_code == 200  # PC 앱은 관리 화면을 못 연다

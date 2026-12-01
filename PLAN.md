@@ -251,7 +251,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 
 ### 4.3 교사와 장비 등록
 - 관리자 CLI가 8자리 1회용 코드(24시간)를 만든다. 혼동 문자(0,O,1,I) 제외.
-- 노트북 첫 실행 때 선생님 이름을 한글로 입력하면 명단의 그 교사로 등록한다(사용자 지시 2026-12-01: 내부 전용 앱이라 유출 우려가 낮다고 보고 이름만으로 허용). `POST /devices/pair-by-name`은 활성 교사 중 공백을 뺀 이름이 같은 사람을 찾고, 없으면 404 `unknown_teacher`, 여럿이면 409 `ambiguous_name`(+`choices`)으로 고르게 한다. 틀린 시도는 코드 등록과 같은 IP 한도(4.4)를 쓰고, `TC_NAME_PAIRING=0`이면 끈다. 관리자가 준 8자리 코드도 계속 쓸 수 있다. 같은 교사로 다시 등록하면 이전 PC는 폐기된다.
+- 노트북 첫 실행 때 선생님 이름을 한글로 입력하면 명단의 그 교사로 등록한다(사용자 지시 2026-12-01: 내부 전용 앱이라 유출 우려가 낮다고 보고 이름만으로 허용). `POST /devices/pair-by-name`은 활성 교사 중 공백을 뺀 이름이 같은 사람을 찾고, 없으면 404 `unknown_teacher`, 여럿이면 409 `ambiguous_name`(+`choices`)으로 고르게 한다. 틀린 시도는 코드 등록과 같은 IP 한도(4.4)를 쓰고, `TC_NAME_PAIRING=0`이면 끈다. 관리자가 준 8자리 코드도 계속 쓸 수 있다. 휴대폰 웹(/teacher)도 같은 방식으로 성명을 넣어 등록하고(여러 대 가능), 웹·앱 기기는 관리 화면을 열 수 있어서 관리자 권한이 있는 선생님은 이름만으로는 등록하지 못한다. 같은 교사로 다시 등록하면 이전 PC는 폐기된다.
 - 휴대폰: 트레이 메뉴 "휴대폰 등록"이 10분짜리 1회용 코드를 발급해 QR과 문자로 보여 준다. 교사 앱에는 문자 코드를 입력하고 `client=app`으로 `teacher_app` 토큰을 받는다. 웹은 `teacher_web` 쿠키를 받는다.
 - 모니터·복도 단말기·현황판: 장비별 코드로 등록한다.
 
@@ -276,7 +276,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | POST /students/register | 미인증 | `{student_id, shared}` → 쿠키 |
 | POST /students/unregister | student | 현재 기기 폐기, 쿠키 삭제 |
 | POST /devices/pair | 미인증 | `{code, label, client}` → `{device_kind, token?}` 웹은 쿠키, 앱·장비는 토큰 |
-| POST /devices/pair-by-name | 미인증 | 교사 PC 전용 `{name, label, teacher_id?}` → `{device_kind:"teacher_agent", token}`. 이름이 겹치면 409 `ambiguous_name`과 `choices:[{teacher_id,name,office}]` |
+| POST /devices/pair-by-name | 미인증 | 교사 기기용 `{name, label, teacher_id?, client?: agent(기본)|web|app}` → `{device_kind, token?}`(web은 쿠키). 관리자 권한이 있는 선생님은 web·app에서 403 `code_required`(코드로만). 이름이 겹치면 409 `ambiguous_name`과 `choices:[{teacher_id,name,office}]` |
 | GET /me | 모든 기기 | 역할과 연결 대상 |
 | GET /offices | 등록 기기 | 교무실 목록 |
 | GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, call_mode, callable}]` |

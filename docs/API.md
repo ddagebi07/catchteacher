@@ -67,7 +67,7 @@ flowchart LR
 | `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
 | `POST /api/students/unregister` | student | ✅ |
 | `POST /api/devices/pair` | 미인증 | ✅ |
-| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 PC가 이름으로 등록. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
+| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 기기(PC 앱·휴대폰 웹 `client=web`·교사 앱)가 이름으로 등록. 관리자 권한이 있는 선생님은 web·app에서 403 `code_required`. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
 | `GET /api/me` | 모든 기기 | ✅ |
 | `GET /api/offices` | 모든 기기 | ✅ |
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ 재실은 시간표·근무 시간 자동 판정(10초마다)과 교사 수동 전환 |

@@ -50,6 +50,7 @@ class PairByNameIn(Strict):
     name: str = Field(min_length=1, max_length=50)
     label: str = Field(default="", max_length=100)
     teacher_id: int | None = None  # 같은 이름이 여럿일 때 고른 선생님
+    client: Literal["agent", "web", "app"] = "agent"  # PC 앱, 휴대폰 웹, 교사 앱
 
 
 class PairOut(BaseModel):
