@@ -41,8 +41,8 @@ teacher_router = APIRouter(prefix="/teacher", tags=["교사"])
 
 
 def callable_now(p: Presence | None, t: Teacher) -> bool:
-    """PLAN 3.1: status == PRESENT and call_mode == FREE and not unresponsive."""
-    return p is not None and p.status == "PRESENT" and p.call_mode == "FREE" and not t.unresponsive
+    """PLAN 3.1: status == PRESENT and call_mode == FREE."""
+    return p is not None and p.status == "PRESENT" and p.call_mode == "FREE"
 
 
 @router.get("/offices", response_model=list[OfficeOut], summary="교무실 목록")
@@ -73,7 +73,6 @@ def office_teachers(
             status=p.status if p else "AWAY",  # type: ignore[arg-type]
             call_mode=p.call_mode if p else "FREE",  # type: ignore[arg-type]
             callable=callable_now(p, t),
-            unresponsive=t.unresponsive,
             note=(p.note or "") if p else "",
             note_until=p.note_until if p else None,
             class_place=places.get(t.id) if p and p.status == "IN_CLASS" else None,

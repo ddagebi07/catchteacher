@@ -163,9 +163,6 @@ def respond(db: Session, call_id: str, device: Device, action: str, minutes: int
     )
     if res.rowcount != 1:
         raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
-    teacher = db.get(Teacher, call.teacher_id)
-    teacher.unresponsive = False
-    teacher.missed_streak = 0
     db.refresh(call)
     notify_closed(db, call)
     return call
@@ -256,12 +253,5 @@ def expire_due(db: Session) -> int:
         n += 1
         call = db.get(Call, cid)
         db.refresh(call)
-        teacher = db.get(Teacher, call.teacher_id)
-        # 연속 2건 EXPIRED면 "응답 어려움"(PLAN 3.1)
-        teacher.missed_streak += 1
-        if teacher.missed_streak >= 2 and not teacher.unresponsive:
-            teacher.unresponsive = True
-            queue_event(db, "presence.changed",
-                        presence_service.public(teacher, presence_service.get(db, teacher.id)), events.everyone)
         notify_closed(db, call)
     return n

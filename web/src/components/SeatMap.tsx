@@ -45,8 +45,8 @@ function bestColumns(n: number, w: number, h: number) {
 
 // 모든 선생님의 글자 크기를 같게(사용자 지시 2026-12-01): 가장 작은 상자에 들어가는 가장 큰 크기 하나를 이름에, 그 비율로 상태에 쓴다.
 const BADGE_RATIO = 0.68; // 상태 글자 / 이름 글자
-const STATUS_LONG = 10; // '재실 · 응답 어려움'(가장 긴 상태 글자 수)
-const STATUS_SPLIT = 6; // 두 줄로 나눴을 때 가장 긴 줄('응답 어려움')
+const STATUS_LONG = 9; // '재실 · 호출불가'(가장 긴 상태 글자 수)
+const STATUS_SPLIT = 4; // 두 줄로 나눴을 때 가장 긴 줄('호출불가')
 
 interface Fit {
   fs: number;
@@ -199,7 +199,7 @@ function TeacherBox({
 }) {
   const v = statusView(t);
   const cls = `seat teacher tone-${v.tone}${fill ? " fill" : ""}${big ? " big" : ""}`;
-  // 글자는 상자 크기에 맞춰 줄어든다(--n: 글자 수 기준 폭). '재실 · 응답 어려움'은 두 줄로 나눠 잘리지 않게 한다.
+  // 글자는 상자 크기에 맞춰 줄어든다(--n: 글자 수 기준 폭). '재실 · 호출불가'은 두 줄로 나눠 잘리지 않게 한다.
   const name = tName(t.name);
   // 글자 크기는 배치도 전체가 같고(--fs), 상자가 넓으면 상태를 한 줄로, 좁으면 두 줄로 나눈다.
   const lines = oneLine ? [v.text] : v.text.split(" · ");

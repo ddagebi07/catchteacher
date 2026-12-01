@@ -111,14 +111,12 @@ def test_dnd_closes_pending_as_unavailable_without_missed_count(world, bare_clie
     cid = call(bare_client, w).json()["id"]
     bare_client.put("/api/teacher/call-mode", json={"mode": "DND"}, headers=w["teacher1"])
     assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["status"] == "UNAVAILABLE"
-    w["db"].expire_all()
-    assert w["db"].get(Teacher, w["t1"].id).missed_streak == 0
     # UNAVAILABLE 뒤에는 재호출 대기가 없다(기본안 B5)
     bare_client.put("/api/teacher/call-mode", json={"mode": "FREE"}, headers=w["teacher1"])
     assert call(bare_client, w).status_code == 201
 
 
-def test_expiry_twice_marks_unresponsive(world, bare_client):
+def test_expiry_twice_keeps_teacher_callable(world, bare_client):
     from app.db import session_scope
     from app.services.calls import expire_due
 
@@ -136,9 +134,9 @@ def test_expiry_twice_marks_unresponsive(world, bare_client):
         assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["status"] == "EXPIRED"
     lst = bare_client.get(f"/api/offices/{w['office'].id}/teachers", headers=w["kiosk"]).json()
     t1 = next(t for t in lst if t["id"] == w["t1"].id)
-    assert t1["unresponsive"] is True and t1["callable"] is False
-    present(bare_client, w["teacher1"])  # 교사가 직접 상태를 바꾸면 해제
-    assert bare_client.get("/api/teacher/presence", headers=w["teacher1"]).json()["callable"] is True
+    # "응답 어려움" 상태는 없다(2026-12-01): 만료가 반복돼도 호출 가능하고 응답 필드도 없다.
+    assert "unresponsive" not in t1 and t1["callable"] is True
+    assert call(bare_client, w, sid="30115").status_code == 201
 
 
 def test_cooldown_after_answer(world, bare_client):

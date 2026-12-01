@@ -36,8 +36,8 @@ class State:
     note_until: datetime | None = None
 
     def callable_for(self, teacher: Teacher) -> bool:
-        # PLAN 3.1: status == PRESENT and call_mode == FREE and not unresponsive
-        return self.status == "PRESENT" and self.call_mode == "FREE" and not teacher.unresponsive
+        # PLAN 3.1: status == PRESENT and call_mode == FREE
+        return self.status == "PRESENT" and self.call_mode == "FREE"
 
 
 DEFAULT = State(status="AWAY", source="hours", call_mode="FREE", call_mode_source="default")
@@ -100,7 +100,6 @@ def public(teacher: Teacher, st: State, place: str | None = None) -> dict:
         "status": st.status,
         "call_mode": st.call_mode,
         "callable": st.callable_for(teacher),
-        "unresponsive": teacher.unresponsive,
         "note": st.note,
         "note_until": st.note_until.isoformat() if st.note_until else None,
         "class_place": place if st.status == "IN_CLASS" and place else None,
@@ -131,10 +130,6 @@ def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True) -> N
         if changed:
             p.changed_at = now
         changed = changed or note_changed
-    if manual:
-        # 교사가 직접 바꾸면 "응답 어려움"을 푼다(PLAN 3.1, 기본안 B6).
-        teacher.unresponsive = False
-        teacher.missed_streak = 0
     db.flush()
     if changed:
         queue_event(db, "presence.changed", public(teacher, st), events.everyone)
