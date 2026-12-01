@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from typing import Literal
 from urllib.parse import quote
 
@@ -17,7 +19,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.auth import Auth, require_admin
+from app import hwpx
 from app.config import Settings, get_settings
+from app.csvforms import FormError
 from app.db import get_session
 from app.errors import ApiError
 from app.importer import ImportError_, export_csv, parse_csv, run_import_text
@@ -31,6 +35,7 @@ Kind = Literal["periods", "timetable", "calendar"]
 FILENAMES = {"periods": "교시표.csv", "timetable": "시간표.csv", "calendar": "학사일정.csv"}
 ASCII_NAMES = {"periods": "periods.csv", "timetable": "timetable.csv", "calendar": "calendar.csv"}
 MAX_CSV_CHARS = 1_000_000
+MAX_HWPX_B64 = 28_000_000  # 20MB 파일의 base64
 
 
 class CsvUpload(Strict):
@@ -83,3 +88,31 @@ def upload(
         presence_service.refresh_all(db, settings)
     return CsvResult(applied=not body.dry_run, added=plan.added, changed=plan.changed, removed=plan.removed,
                      notes=plan.notes)
+
+
+class HwpxUpload(Strict):
+    data: str = Field(max_length=MAX_HWPX_B64, description="hwpx 파일 내용(base64)")
+    homeroom_for_blank: bool = True
+
+
+class HwpxResult(BaseModel):
+    csv: str
+    classes: list[str]
+    teachers: int
+    lessons: int
+    blank_cells: int
+    warnings: list[str]
+
+
+@router.post("/timetable/hwpx", response_model=HwpxResult, summary="학급별 시간표 hwpx → 교사별 시간표 CSV(반영하지 않음)")
+def convert_hwpx(body: HwpxUpload, _: Auth = Depends(ADMIN)) -> HwpxResult:
+    """변환만 한다. 돌려준 CSV를 POST /admin/csv/timetable로 미리 보기·반영한다. 원본은 저장하지 않는다."""
+    try:
+        raw = base64.b64decode(body.data, validate=True)
+        r = hwpx.convert(raw, body.homeroom_for_blank)
+    except binascii.Error as e:
+        raise ApiError(400, "invalid_hwpx", "파일을 읽지 못했습니다.") from e
+    except FormError as e:
+        raise ApiError(400, "invalid_hwpx", "hwpx 시간표를 읽지 못했습니다.", details=e.errors[:50]) from e
+    return HwpxResult(csv=r.csv, classes=r.classes, teachers=r.teachers, lessons=r.lessons,
+                      blank_cells=r.blank_cells, warnings=r.warnings)

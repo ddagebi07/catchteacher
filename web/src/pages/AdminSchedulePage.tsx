@@ -7,6 +7,7 @@ import "./admin.css";
 // 올리면 먼저 바뀌는 내용을 보여 주고, "반영"을 눌러야 저장한다. 반영하면 선생님 재실이 바로 다시 계산된다.
 type Kind = "timetable" | "periods" | "calendar";
 interface Result { applied: boolean; added: string[]; changed: string[]; removed: string[]; notes: string[] }
+interface HwpxResult { csv: string; classes: string[]; teachers: number; lessons: number; blank_cells: number; warnings: string[] }
 
 const KINDS: { kind: Kind; title: string; file: string; desc: string; example: string; tips: string[] }[] = [
   {
@@ -19,6 +20,7 @@ const KINDS: { kind: Kind; title: string; file: string; desc: string; example: s
       "번호는 띄어쓰기나 쉼표로 나눕니다(1 3 또는 1,3). 수업이 없으면 비워 둡니다.",
       "내려받으면 명단의 모든 선생님이 들어 있어 그대로 채우면 됩니다.",
       "파일에 없는 선생님·칸의 수업은 지워집니다. 선생님은 명단 화면에 먼저 있어야 합니다.",
+      "학교의 학급별 시간표 한글 파일(.hwpx)을 그대로 올려도 됩니다. 선생님별로 바꿔서 미리 보여 줍니다.",
     ],
   },
   {
@@ -45,6 +47,22 @@ const KINDS: { kind: Kind; title: string; file: string; desc: string; example: s
     ],
   },
 ];
+
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function saveText(text: string, name: string) {
+  const url = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 CP949(EUC-KR)인 경우가 많아서 둘 다 받는다. */
 async function readText(file: File): Promise<string> {
@@ -80,11 +98,17 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
   const [msg, setMsg] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // 학급별 시간표 hwpx(시간표 카드만): 원본은 다시 변환할 때만 쓰고 서버에 저장하지 않는다
+  const hwpxData = useRef<string | null>(null);
+  const [hwpxInfo, setHwpxInfo] = useState<HwpxResult | null>(null);
+  const [homeroom, setHomeroom] = useState(true);
 
   const reset = () => {
     setContent(null);
     setPreview(null);
     setFileName("");
+    hwpxData.current = null;
+    setHwpxInfo(null);
     if (input.current) input.current.value = "";
   };
 
@@ -108,8 +132,35 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
     }
   };
 
+  const convertHwpx = async (data: string, useHomeroom: boolean) => {
+    setBusy(true);
+    setErrors([]);
+    setMsg(null);
+    setPreview(null);
+    try {
+      const r = await post<HwpxResult>("/admin/csv/timetable/hwpx", { data, homeroom_for_blank: useHomeroom });
+      setHwpxInfo(r);
+      setContent(r.csv);
+      setBusy(false);
+      await send(r.csv, true);
+    } catch (e) {
+      setHwpxInfo(null);
+      setMsg({ tone: "danger", text: e instanceof ApiError ? e.message : "처리하지 못했습니다." });
+      setErrors(e instanceof ApiError ? e.details ?? [] : []);
+      setBusy(false);
+    }
+  };
+
   const pick = async (f: File | undefined) => {
     if (!f) return;
+    if (kind === "timetable" && /\.hwpx$/i.test(f.name)) {
+      setFileName(f.name);
+      hwpxData.current = toBase64(await f.arrayBuffer());
+      await convertHwpx(hwpxData.current, homeroom);
+      return;
+    }
+    hwpxData.current = null;
+    setHwpxInfo(null);
     const text = await readText(f);
     setFileName(f.name);
     setContent(text);
@@ -142,10 +193,32 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
       <div className="row">
         <button className="btn" onClick={download}>⬇ 지금 내용 내려받기</button>
         <label className="btn csv-pick">
-          ⬆ CSV 올리기
-          <input ref={input} type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+          ⬆ {kind === "timetable" ? "CSV·한글 파일 올리기" : "CSV 올리기"}
+          <input ref={input} type="file" accept={kind === "timetable" ? ".csv,text/csv,.hwpx" : ".csv,text/csv"} disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
         </label>
       </div>
+      {kind === "timetable" && (
+        <label className="row csv-option">
+          <input
+            type="checkbox"
+            checked={homeroom}
+            disabled={busy}
+            onChange={(e) => {
+              setHomeroom(e.target.checked);
+              if (hwpxData.current) convertHwpx(hwpxData.current, e.target.checked);
+            }}
+          />
+          한글 파일에서 선생님이 없는 칸(창체 등)은 그 학급 담임 선생님 수업으로 보기
+        </label>
+      )}
+      {hwpxInfo && (
+        <div className="banner success" role="status">
+          학급 {hwpxInfo.classes.length}개에서 선생님 {hwpxInfo.teachers}명, 수업 {hwpxInfo.lessons}칸을 읽었어요
+          {hwpxInfo.blank_cells > 0 && ` (선생님이 없는 칸 ${hwpxInfo.blank_cells}개${homeroom ? "는 담임 수업으로" : "는 수업 없음으로"})`}.{" "}
+          <button className="btn" onClick={() => saveText(hwpxInfo.csv, "시간표(한글 파일에서).csv")}>바꾼 CSV 내려받기</button>
+        </div>
+      )}
+      {hwpxInfo?.warnings.map((w, i) => <div key={i} className="banner warning">{w}</div>)}
       {msg && <div className={`banner ${msg.tone}`} role="status">{msg.text}</div>}
       {errors.length > 0 && (
         <ul className="csv-errors">{errors.map((x, i) => <li key={i}>{x}</li>)}</ul>

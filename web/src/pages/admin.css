@@ -55,3 +55,5 @@
 .csv-errors, .csv-diff { margin: 0; padding-left: 20px; font-size: var(--text-sm); max-height: 240px; overflow: auto; }
 .csv-errors { color: var(--danger); }
 .csv-diff li { padding: 2px 0; }
+.csv-option { flex-wrap: nowrap; font-size: var(--text-sm); color: var(--text-secondary); }
+.csv-option input { width: 20px; height: 20px; }
