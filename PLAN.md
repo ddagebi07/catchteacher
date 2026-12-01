@@ -9,7 +9,7 @@
 | --- | --- |
 | 서버 | AWS EC2(서울), 1대 |
 | 규모 | 교무실 4곳. 시범 교무실 정원 10여 명, 최대 교무실 30여 명 |
-| 교사 알림 순서 | 교무실 공용 모니터 → 노트북 → 휴대폰 |
+| 교사 알림 순서 | 교사 PC → 교무실 공용 화면 → 휴대폰 (2026-12-01 사용자 지시로 PC를 먼저) |
 | 교사 노트북 | 모두 Windows, 프로그램 설치 가능 |
 | 시간표 | 파일로 받을 수 있음(형식 미확인) |
 | 재실 | 자동이 기본, 작업표시줄에서 수동 전환 |
@@ -65,7 +65,7 @@
 | 웹 | Vite, React, TypeScript, React Router. `@vitejs/plugin-legacy`(구형 webOS 브라우저 대비) |
 | 웹푸시 | `pywebpush`, VAPID, Service Worker |
 | 교사 휴대폰 앱 | Capacitor(웹의 교사 화면 재사용), Firebase Cloud Messaging, 서버는 `firebase-admin` |
-| 트레이 앱 | Python 3.12, pystray, Pillow, httpx, pywin32, keyring, Windows 토스트 라이브러리, PyInstaller |
+| 트레이 앱 | Python 3.12, PySide6(트레이·팝업·Windows 메시지), httpx, keyring, Nuitka로 컴파일한 exe(안 되면 PyInstaller). 2026-12-01 사용자 승인 |
 | 모니터 | Raspberry Pi OS Lite 64-bit, apt `python3-pygame`, `fonts-nanum`, systemd |
 | 복도 단말기 | Kotlin 최소 WebView 앱 |
 | 배포 | Ubuntu 24.04 arm64, Caddy, systemd |
@@ -85,7 +85,7 @@ teacher-call/
 │  ├─ migrations/
 │  └─ tests/
 ├─ web/src/{pages/, components/, api/, sw.ts}
-├─ agent-windows/{main.py, win_signals.py, tray.py, toast.py, client.py, build.ps1, tests/}
+├─ agent-windows/{catchteacher_agent/(main, state, icon, theme, win_signals, ui/…), build.ps1, tests/}  (docs/TOOLBAR_PLAN.md 6장)
 ├─ monitor-pi/{monitor.py, render.py, client.py, teachercall-monitor.service, install.sh, tests/}
 ├─ kiosk-android/
 ├─ mobile-teacher/            (Capacitor, android/, ios/)
@@ -186,17 +186,19 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 - 생성 후 재실 상태가 바뀌어도 대기 중인 호출은 유지한다. 방해 금지 전환은 예외다(3.1.1).
 
 ### 3.3 알림 단계 (`services/escalation.py`)
+2026-12-01 사용자 지시: PC 알림이 먼저(즉시), 교무실 화면은 PC 알림에 응답이 없을 때. (지금 서버는 아직 교무실 화면을 먼저 띄운다. 트레이 단계 T1에서 이 표대로 바꾼다.)
+
 | 단계 | 채널 | 사용 가능 조건 |
 | --- | --- | --- |
-| 1 | 교무실 모니터 | 해당 교무실의 `office_monitor` 또는 `board` 기기가 SSE 접속 중 |
-| 2 | 노트북 팝업 | 해당 교사의 `teacher_agent`가 SSE 접속 중 |
+| 1 | 교사 PC 알림 창(트레이 앱) | 해당 교사의 `teacher_agent`가 SSE 접속 중 |
+| 2 | 교무실 공용 화면 | 해당 교무실의 `office_monitor` 또는 `board` 기기가 SSE 접속 중 |
 | 3 | 휴대폰 푸시 | 해당 교사의 FCM 토큰 또는 웹푸시 구독이 있음. 앱(FCM)을 먼저 쓰고, 없거나 실패하면 웹푸시 |
 
 - 생성 즉시 단계 1부터 시도한다. 사용할 수 없는 단계는 `skipped`로 기록하고 바로 다음 단계로 간다.
 - 전달에 성공하면 `next_escalation_at = now + 45s`. 응답이 없으면 다음 단계.
 - 이전 단계의 표시는 닫지 않는다. 종료 상태가 되면 모든 채널에 `call.closed`를 보낸다.
 - 세 단계가 모두 불가능해도 호출은 PENDING으로 두고, 학생에게 "선생님 기기에 연결되지 않았습니다"를 보여 준다.
-- 트레이 앱은 팝업과 별개로 생성 즉시 대기 호출 목록을 갱신한다(소리·팝업 없음).
+- 교사의 모든 기기(트레이, 웹, 앱)는 생성 즉시 대기 호출 목록을 갱신한다. 소리·팝업은 해당 단계의 `call.alert`에서만 낸다.
 - 스케줄러는 1초마다 DB에서 기한이 지난 항목을 처리한다. 타이머를 메모리에만 두지 않는다. 재시작 후에도 이어져야 하고, 같은 단계를 두 번 보내지 않아야 한다.
 
 ### 3.4 예약
@@ -409,12 +411,17 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 ## 7. Windows 트레이 앱
 
 ### 7.1 동작
-- 아이콘: 재실 초록, 수업 중 파랑, 부재 회색, 방해 금지 빨강(재실 상태보다 우선 표시), 연결 끊김 노랑. 색 안에 글자(재/수/부/금/!)도 넣는다. 색 값은 6.0을 따른다.
-- **왼쪽 클릭: 재실 ↔ 부재 수동 전환**(pystray 기본 메뉴 항목). 설정에서 왼쪽 클릭 동작을 Free ↔ 방해 금지로 바꿀 수 있다.
-- **Free ↔ 방해 금지:** 우클릭 메뉴 맨 위 항목과 전역 단축키 Ctrl+Alt+D(변경 가능, `RegisterHotKey`). 바뀐 값과 만료 시각을 토스트로 확인시킨다.
-- 오른쪽 메뉴: 현재 상태와 이유(비활성 항목), 호출 설정(Free, 방해 금지, 오늘 끝까지 방해 금지, 시간표대로), 재실 설정(자동, 재실, 부재), 시간표 설정 열기, 대기 호출 목록과 응답 하위 메뉴, 휴대폰 등록, 시작 시 자동 실행, 종료.
+2026-12-01 사용자 지시로 고쳤다. 계획과 질문은 `docs/TOOLBAR_PLAN.md`.
+
+- 작업표시줄 알림 영역의 아이콘 하나(macOS 메뉴 막대 아이콘처럼). 화면에 늘 떠 있는 막대는 만들지 않는다.
+- 아이콘은 원형 세 색: **청(재실, 호출 가능) · 적(방해 금지, 그리고 수업 중처럼 호출할 수 없는 재실) · 회(부재)**. 서버 연결이 끊기면 회색 테두리만 있는 빈 원. 색 값은 6.0 토큰(`primary`, `danger`, `text-secondary`)을 쓴다.
+- 부재중 알림(응답하지 못하고 끝난 호출 중 아직 확인하지 않은 것)과 대기 호출이 있으면 원 가운데에 그 개수를 숫자로(10 이상은 "9+").
+- **왼쪽 클릭: 아이콘 위에 작은 팝업.** 맨 위의 탭 **상태 · 호출 · 설정** 셋을 눌러 오간다(2026-12-01 사용자 선택). 상태: 재실·방해 금지·부재·시간표대로 버튼과 상태 메시지. 호출: 대기 호출과 응답 버튼, 오늘 부재중 알림 목록(이 탭을 열면 확인한 것으로 침). 설정: 알림음, 시작 시 자동 실행, 시간표 설정 열기, 휴대폰 등록, 서버 연결·버전. 팝업 밖을 누르면 닫힌다.
+- **Free ↔ 방해 금지 단축키:** Ctrl+Alt+D(변경 가능, `RegisterHotKey`).
+- 오른쪽 메뉴: 현재 상태와 이유(비활성 항목), 팝업 열기, 종료.
 - 30초마다, 그리고 잠금·해제·절전·복귀 즉시 신호를 보낸다.
-- `call.alert`를 받으면 응답 버튼 3개가 있는 토스트와 알림음. `call.closed`면 토스트를 지운다.
+- `call.alert`(1단계)를 받으면 아이콘 근처에 응답 버튼 3개가 있는 항상 위 알림 창과 알림음. Windows 기본 알림(토스트)은 집중 모드에 막힐 수 있어 기본으로 쓰지 않는다. `call.closed`면 알림 창을 닫는다.
+- 버튼은 요청만 보낸다. 서버 응답 전에는 바뀐 것으로 확정해 보여 주지 않는다(3.1.1).
 
 ### 7.2 Windows 신호
 - 유휴 시간: `GetLastInputInfo`와 `GetTickCount`(32비트 넘침 처리).
@@ -426,14 +433,13 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 - "시간표 설정 열기"는 트레이 앱이 휴대폰 등록과 같은 API로 1회용 코드를 발급해 `/teacher/schedule`을 브라우저로 연다. 코드는 URL fragment로 전달하고 한 번 쓰면 폐기한다.
 - 토큰은 keyring(Windows 자격 증명 관리자). 설정 파일은 `%APPDATA%\TeacherCall`.
 - 중복 실행 방지 mutex. 자동 실행은 HKCU Run 키.
-- 토스트 버튼 동작에는 앱 ID 등록이 필요할 수 있다. 라이브러리 문서로 확인하고 실제 PC에서 시험한다.
-- `build.ps1`: PyInstaller 빌드. 서명 없는 exe는 SmartScreen이나 백신이 막을 수 있다. 시범 노트북 1대에서 먼저 확인한다. 보안 기능을 끄는 방식으로 해결하지 않는다.
-- Windows 전용 호출은 `win_signals.py`에 모으고, 나머지는 Linux에서도 테스트되게 한다.
+- `build.ps1`과 GitHub Actions(Windows 실행기): Nuitka로 컴파일한 exe. 서명 없는 exe는 SmartScreen이나 백신이 막을 수 있다. 시범 노트북 1대에서 먼저 확인한다. 보안 기능을 끄는 방식으로 해결하지 않는다.
+- Windows 전용 호출은 `win_signals.py`(와 그것을 쓰는 창 코드)에 모으고, 나머지는 Linux에서도 테스트되게 한다.
 
 ## 8. 교무실 모니터 (Zero 2 W)
 - X 데스크톱 없이 pygame 전체 화면(SDL KMS/DRM). 실제 장비에서 동작을 먼저 확인한다.
 - 평상시: 시각, 교무실 이름, 교사 상태 요약. 호출 시: 교사 이름, 학번, 용건, 경과 시간을 크게. 여러 건이면 오래된 순 목록.
-- `call.alert`(단계 1)에서 알림음 1회.
+- `call.alert`(단계 2)에서 알림음 1회.
 - 연결이 끊기면 화면에 크게 표시하고, 오래된 호출 정보는 지운다.
 - 번인 방지: 평상시 화면 위치를 몇 분마다 조금 옮긴다. 근무 시간 밖에는 어둡게.
 - systemd `Restart=always`, 전용 사용자(video, audio, render 그룹), 토큰 파일 권한 600.
@@ -522,7 +528,7 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 | M2 재실 | 재실·호출 설정 판정 함수, 신호·override·주간 설정 API, 스케줄러, SSE, sim_agent | 3.1과 3.1.1 표의 모든 규칙과 경계 시각 테스트 통과 |
 | M3 호출 | 상태 기계, 제한, 단계 알림, sim_monitor | 동시 응답, 재시작, 건너뛰기 테스트 통과 |
 | M4 웹 | 학생(휴대폰·PC 배치), 교사, 복도 화면 | 브라우저 2개로 학번 입력→호출→응답 E2E 통과. 폭 390px, 820px, 1440px에서 학생 화면 확인, 키보드만으로 호출 성공, 6.0 토큰 적용을 밝게·어둡게 화면 캡처로 확인 |
-| M5 트레이 앱 | 7장 전체 | 실제 노트북에서 점검표 통과 |
+| M5 트레이 앱 | 7장 전체. 세부 단계 T0~T6은 `docs/TOOLBAR_PLAN.md` 8장 | 실제 노트북에서 점검표 통과 |
 | M6 장비·푸시 | 모니터, 복도 앱, 웹푸시 | 실제 장비에서 0/45/90/180초 흐름 확인 |
 | M7 배포 | 11장 | 외부망·학교망 접속, 재부팅 후 자동 복구, 백업 복원 |
 | M7b 교사 앱 | 6.3, FCM 발송. M7에서 배포한 서버로 실기기 확인 | Android 실기기에서 앱이 앞·뒤·종료 상태일 때 알림 수신 기록, 알림→응답 성공. 강제 종료 상태 결과는 그대로 보고 |
