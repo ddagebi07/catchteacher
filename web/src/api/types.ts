@@ -63,6 +63,7 @@ export interface CallInfo {
   created_at: string;
   expires_at: string;
   responded_at: string | null;
+  later_minutes?: number | null; // ACCEPTED_LATER일 때 'N분 뒤 나감'
   student_id?: string | null;
   reachable?: boolean;
 }
@@ -104,9 +105,15 @@ export const CATEGORY_LABEL: Record<CallCategory, string> = {
 export const RESULT_LABEL: Record<CallStatus, string> = {
   PENDING: "기다리는 중",
   ACCEPTED_NOW: "지금 나갑니다",
-  ACCEPTED_LATER: "5분 후에 나갑니다",
+  ACCEPTED_LATER: "잠시 뒤에 나갑니다",
   DECLINED: "지금은 어려워요",
   CANCELLED: "취소됨",
   EXPIRED: "응답이 없었어요",
   UNAVAILABLE: "지금은 호출을 받을 수 없어요",
 };
+
+/** 호출 결과 문구. '몇 분 뒤 나감'은 선생님이 정한 분을 넣는다(사용자 지시 2026-12-01). */
+export function resultLabel(c: { status: CallStatus; later_minutes?: number | null }): string {
+  if (c.status === "ACCEPTED_LATER") return `${c.later_minutes ?? 5}분 후에 나갑니다`;
+  return RESULT_LABEL[c.status];
+}

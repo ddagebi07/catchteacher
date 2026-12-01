@@ -114,7 +114,7 @@ teacher-call/
 | periods | id, weekday(1-7), period_no, kind(`class`,`break`,`lunch`,`after`), label, start_time, end_time. unique(weekday, period_no) |
 | timetable | teacher_id, weekday, period_no. unique 세 컬럼 |
 | calendar_days | date(PK), type(`holiday`,`use_weekday`), use_weekday? |
-| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, next_announce_at?, announce_count, responded_at?, responded_device_id?, origin_device_id |
+| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, next_announce_at?, announce_count, responded_at?, later_minutes?, responded_device_id?, origin_device_id |
 | deliveries | id, call_id, level, channel(`monitor`,`laptop`,`phone`), result(`sent`,`skipped`,`failed`), at, detail |
 | push_subscriptions | id, device_id, type(`webpush`,`fcm`), endpoint_or_token(unique), p256dh?, auth?, created_at |
 | availability_rules | id, teacher_id, weekday, start_time, end_time, valid_from, valid_to |
@@ -281,7 +281,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | GET /calls/{id} | 생성 기기, 해당 교사 | 상태 |
 | POST /calls/{id}/cancel | 생성 기기 | 복도 단말기는 본문 `{student_id}`를 다시 받아 호출한 학번과 같아야 취소된다(`student_mismatch` 403, 시도는 분당 `RL_KIOSK_CALL_PER_MIN`) |
 | GET /calls/history | 복도 단말기 | 이 단말기에서 서울 오늘 한 호출(최근 30건, 학번 없음) |
-| POST /calls/{id}/respond | 해당 teacher 기기 | `{action: "now"|"later"|"decline"}` |
+| POST /calls/{id}/respond | 해당 teacher 기기 | `{action: "now"|"later"|"decline", minutes?: 1~60}`. `minutes`는 `later`일 때만(빼면 5분). 응답과 호출 JSON에 `later_minutes`로 돌아가며 학생·복도 화면에 "N분 후에 나갑니다"로 보인다(2026-12-01 사용자 지시, 'N분 뒤 나가기') |
 | GET /teacher/calls?status=pending | teacher | |
 | POST /teacher/signal | teacher_agent | `{locked, suspended, idle_seconds}` |
 | PUT /teacher/presence | teacher | `{status: "AUTO"\|"PRESENT"\|"AWAY"}` |
@@ -363,7 +363,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /admin/devices | 관리자 | 등록 코드 발급(선생님·복도·교무실 공용·관리자), 코드는 한 번만 보여 줌(저장·로그 없음, 캐시 금지). 기기 목록과 폐기(자기 기기는 불가) |
 | /admin/schedule | 관리자 | 선생님 시간표·교시·학사일정 CSV 내려받기와 올리기(형식은 10장). 올리면 추가·변경·삭제 미리 보기 후 "반영". 엑셀 CSV(CP949)도 받음. 반영하면 재실을 바로 다시 계산 |
 | /admin/roster | 관리자 | 선생님에게 관리자 권한 주기·빼기, 교무실·선생님 추가, 이름 바꾸기, 교무실 옮기기, 끄기·켜기(지우지 않음). 활성 선생님 이름은 서로 달라야 함. 끄거나 옮기면 자리 배치에서 빠지고 기다리는 호출은 UNAVAILABLE |
-| /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기, 교사 책상은 크기 고정·90도 회전(의자 쪽 표시), 이름표 상자는 크기 바꾸기, 여러 상자 고르기(Shift·Ctrl 클릭, 빈 곳에서 끌기, Ctrl+A)와 묶음 이동, 다른 상자의 왼쪽·가운데·오른쪽(위·가운데·아래) 선에 달라붙기와 안내선(Alt는 격자만)(2026-12-01 사용자 지시), 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
+| /admin | 관리자 | 교무실별 자리 배치 위지윅 편집: 상자 끌기, 교사 책상은 크기 고정(가로 10%×6%, 세로 6%×10%. 한 교무실에 수십 명이 들어가도록 2026-12-01 사용자 지시로 줄임, 저장된 큰 책상은 마이그레이션이 가운데를 지키며 줄임)·90도 회전(의자 쪽 표시), 이름표 상자는 크기 바꾸기, 여러 상자 고르기(Shift·Ctrl 클릭, 빈 곳에서 끌기, Ctrl+A)와 묶음 이동, 다른 상자의 왼쪽·가운데·오른쪽(위·가운데·아래) 선에 달라붙기와 안내선(Alt는 격자만)(2026-12-01 사용자 지시), 저장하면 복도·교무실 화면에 바로 반영. 배치가 없으면 이름순 격자 |
 
 - 시각은 모든 화면에서 24시간제(예: 13:05). 글꼴은 Pretendard GOV(분할본을 서버가 직접 제공).
 - 모든 화면에서 선생님 이름은 이름 뒤에 "T"를 붙여 보인다(예: 김철수T, 2026-12-01 사용자 지시). 음성 안내는 "○○ 선생님"으로 읽는다.

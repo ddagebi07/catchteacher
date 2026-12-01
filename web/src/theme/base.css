@@ -68,7 +68,7 @@ button { font: inherit; cursor: pointer; }
 .banner.warning { background: var(--warning-bg); color: var(--warning-fg); }
 .banner.success { background: var(--success-bg); color: var(--success-fg); }
 
-.tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 4px 0; }
 .tabs button {
   min-height: var(--touch-min); padding: 0 18px; border-radius: var(--radius-pill); border: 0;
   background: var(--surface); color: var(--text-secondary); font-weight: 600; white-space: nowrap;
@@ -106,3 +106,7 @@ button { font: inherit; cursor: pointer; }
 @keyframes server-wait-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .server-wait-spinner { animation-duration: 3s; } }
 .list-main { flex: 1; min-width: 0; }
+
+/* 'N분 뒤 나가기': − [분] + 버튼 */
+.later-box { display: inline-flex; align-items: center; gap: 4px; }
+.later-box .later-minutes { width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }

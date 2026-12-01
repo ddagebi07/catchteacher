@@ -90,6 +90,20 @@ export async function hasKoreanVoice(): Promise<boolean> {
   return !!koreanVoice();
 }
 
+/** 한국어 음성이 나중에 생기면(목록이 늦게 오는 기기) 알려 준다. 해제 함수를 돌려준다. */
+export function onKoreanVoice(cb: () => void): () => void {
+  if (!ttsSupported()) return () => {};
+  const check = () => {
+    if (koreanVoice()) cb();
+  };
+  window.speechSynthesis.addEventListener("voiceschanged", check);
+  const timer = window.setInterval(check, 3000);
+  return () => {
+    window.speechSynthesis.removeEventListener("voiceschanged", check);
+    window.clearInterval(timer);
+  };
+}
+
 export function speak(text: string): boolean {
   if (!ttsSupported()) return false;
   const synth = window.speechSynthesis;

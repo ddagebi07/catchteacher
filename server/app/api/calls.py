@@ -23,7 +23,7 @@ def call_out(call: Call, *, with_student: bool) -> CallOut:
         id=call.id, teacher_id=call.teacher_id, category=call.category,  # type: ignore[arg-type]
         status=call.status, auth_method=call.auth_method,  # type: ignore[arg-type]
         created_at=call.created_at, expires_at=call.expires_at, level=call.level,
-        responded_at=call.responded_at, student_id=call.student_id if with_student else None,
+        responded_at=call.responded_at, later_minutes=call.later_minutes, student_id=call.student_id if with_student else None,
     )
 
 
@@ -105,6 +105,6 @@ def respond_call(
     call_id: str, body: CallRespondIn, auth: Auth = Depends(require(*TEACHER_KINDS)),
     db: Session = Depends(get_session),
 ) -> CallOut:
-    call = call_service.respond(db, call_id, auth.device, body.action)
+    call = call_service.respond(db, call_id, auth.device, body.action, body.minutes)
     return call_out(call, with_student=True)
 

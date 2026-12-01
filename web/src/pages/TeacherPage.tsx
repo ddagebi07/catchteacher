@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me, type MyPresence } from "../api/types";
+import { CATEGORY_LABEL, resultLabel, type CallInfo, type Me, type MyPresence } from "../api/types";
 import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, phoneText, tName, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
@@ -102,7 +102,7 @@ export function TeacherPage({ me }: { me: Me }) {
           {pending.length === 0 && <p className="muted">기다리는 호출이 없어요.</p>}
           {pending.map((c) => (
             <PendingRow key={c.id} c={c} now={now} busy={busy}
-              respond={(action) => act(() => post(`/calls/${c.id}/respond`, { action }))} />
+              respond={(action, minutes) => act(() => post(`/calls/${c.id}/respond`, minutes ? { action, minutes } : { action }))} />
           ))}
         </section>
 
@@ -130,7 +130,7 @@ export function TeacherPage({ me }: { me: Me }) {
               <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
               <div style={{ flex: 1 }}>
                 <div><b>{c.student_id}</b> · {CATEGORY_LABEL[c.category]}</div>
-                <div className="muted">{hhmm(c.created_at)} · {RESULT_LABEL[c.status]}</div>
+                <div className="muted">{hhmm(c.created_at)} · {resultLabel(c)}</div>
               </div>
               {c.status === "EXPIRED" && <span className="badge warning">놓침</span>}
             </div>
@@ -164,8 +164,12 @@ function PendingRow({
   c: CallInfo;
   now: Date;
   busy: boolean;
-  respond: (a: "now" | "later" | "decline") => void;
+  respond: (a: "now" | "later" | "decline", minutes?: number) => void;
 }) {
+  // 'N분 뒤 나가기': 선생님이 분을 정한다(1~60, 사용자 지시 2026-12-01). 마지막에 쓴 값을 기억한다.
+  const [minutes, setMinutes] = useState(laterMinutes());
+  const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 60;
+  const step = (d: number) => setMinutes((m) => Math.min(60, Math.max(1, (Number.isFinite(m) ? m : 5) + d)));
   return (
     <div className="list-row" style={{ flexWrap: "wrap" }}>
       <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
@@ -175,11 +179,38 @@ function PendingRow({
       </div>
       <div className="row">
         <button className="btn primary" disabled={busy} onClick={() => respond("now")}>지금 나감</button>
-        <button className="btn" disabled={busy} onClick={() => respond("later")}>5분 후</button>
+        <div className="later-box">
+          <button type="button" className="btn" aria-label="1분 줄이기" disabled={busy} onClick={() => step(-1)}>−</button>
+          <input
+            className="input later-minutes" inputMode="numeric" aria-label="몇 분 뒤에 나갈지" value={Number.isFinite(minutes) ? minutes : ""}
+            onChange={(e) => setMinutes(e.target.value === "" ? NaN : Number(e.target.value.replace(/\D/g, "").slice(0, 2)))}
+          />
+          <button type="button" className="btn" aria-label="1분 늘리기" disabled={busy} onClick={() => step(1)}>+</button>
+          <button className="btn" disabled={busy || !valid} onClick={() => { saveLaterMinutes(minutes); respond("later", minutes); }}>
+            {valid ? minutes : "?"}분 뒤 나가기
+          </button>
+        </div>
         <button className="btn danger" disabled={busy} onClick={() => respond("decline")}>어려움</button>
       </div>
     </div>
   );
+}
+
+const LATER_KEY = "tc_later_minutes";
+function laterMinutes(): number {
+  try {
+    const v = Number(localStorage.getItem(LATER_KEY));
+    return Number.isInteger(v) && v >= 1 && v <= 60 ? v : 5;
+  } catch {
+    return 5;
+  }
+}
+function saveLaterMinutes(m: number) {
+  try {
+    localStorage.setItem(LATER_KEY, String(m));
+  } catch {
+    /* 저장 못 해도 동작에는 영향 없음 */
+  }
 }
 
 const NOTE_PRESETS = ["회의 중", "수업 준비 중", "곧 돌아옵니다", "점심 식사 중", "외부 출장"];
