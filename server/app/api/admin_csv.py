@@ -1,6 +1,6 @@
 """시간표·교시·달력 CSV 올리기·내려받기(관리자 웹). 사용자 지시 2026-12-01.
 
-- 형식은 CLI 가져오기와 같다(PLAN 10). 먼저 미리 보기(dry_run)로 추가·변경·삭제를 보여 주고, 반영은 한 트랜잭션.
+- 형식은 CLI 가져오기와 같다(PLAN 10, 한국어 머리글 새 양식과 예전 영어 양식 모두). 먼저 미리 보기(dry_run)로 추가·변경·삭제를 보여 주고, 반영은 한 트랜잭션.
 - 반영하면 바로 재실을 다시 계산해 화면에 알린다.
 - 내려받기는 지금 DB 내용을 같은 머리글로 만든다(엑셀에서 열리도록 UTF-8 BOM).
 - 교무실·선생님 명단은 /admin/roster 화면에서 고친다(CSV로 올리면 빠진 선생님이 꺼지므로 여기서는 받지 않는다).
@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
@@ -27,7 +28,8 @@ from app.services import presence as presence_service
 router = APIRouter(prefix="/admin/csv", tags=["시간표 CSV(관리자)"])
 ADMIN = require_admin()
 Kind = Literal["periods", "timetable", "calendar"]
-FILENAMES = {"periods": "periods.csv", "timetable": "timetable.csv", "calendar": "calendar.csv"}
+FILENAMES = {"periods": "교시표.csv", "timetable": "시간표.csv", "calendar": "학사일정.csv"}
+ASCII_NAMES = {"periods": "periods.csv", "timetable": "timetable.csv", "calendar": "calendar.csv"}
 MAX_CSV_CHARS = 1_000_000
 
 
@@ -51,7 +53,7 @@ def download(kind: Kind, _: Auth = Depends(ADMIN), db: Session = Depends(get_ses
         body.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{FILENAMES[kind]}"',
+            "Content-Disposition": f"attachment; filename=\"{ASCII_NAMES[kind]}\"; filename*=UTF-8''{quote(FILENAMES[kind])}",
             "Cache-Control": "no-store",
         },
     )
