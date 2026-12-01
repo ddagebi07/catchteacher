@@ -18,7 +18,7 @@ ALERT_W = 340
 
 
 class AlertWindow(QWidget):
-    def __init__(self, respond: Callable[[str, str], None], open_popup: Callable[[], None]) -> None:
+    def __init__(self, respond: Callable[..., None], open_popup: Callable[[], None]) -> None:
         super().__init__(
             None,
             Qt.WindowType.Tool

@@ -168,9 +168,9 @@ class ServerBackend(QObject):
 
         self._submit(work)
 
-    def respond(self, call_id: str, action: str) -> None:
+    def respond(self, call_id: str, action: str, minutes: int | None = None) -> None:
         def work():  # noqa: ANN202
-            out = self.api.respond(call_id, action)
+            out = self.api.respond(call_id, action, minutes)
             return lambda st: apply_call(st, out)
 
         self._submit(work)
