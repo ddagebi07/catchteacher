@@ -28,14 +28,14 @@ def _board(w):
     return _listen("board", device_id=w["board_dev"].id, teacher_id=None, office_id=w["office"].id)
 
 
-def test_pc_first_then_board_after_20s(world, bare_client, settings):
+def test_pc_first_then_board_after_30s(world, bare_client, settings):
     w = world
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
     bloop, bsub = _board(w)
     cid = call(bare_client, w).json()["id"]
     assert _deliveries(w, cid) == [("laptop", "sent")]
-    clock.advance(seconds=19)
+    clock.advance(seconds=29)
     assert _tick(settings) == 0
     clock.advance(seconds=1)
     assert _tick(settings) == 1
@@ -106,7 +106,7 @@ def test_board_tts_counts_from_board_stage(world, bare_client, settings):
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
     call(bare_client, w)
-    clock.advance(seconds=19)
+    clock.advance(seconds=29)
     assert tts_tick(settings) == 0  # 아직 PC 단계: 교무실에서 읽지 않음
     clock.advance(seconds=1)
     assert _tick(settings) == 1  # 화면 단계
@@ -117,17 +117,17 @@ def test_board_tts_counts_from_board_stage(world, bare_client, settings):
     _drain(aloop, asub)
 
 
-def test_default_pc_then_board_with_tts_together_after_20s(world, bare_client, settings):
-    """사용자 지시: PC 앱에 뜬 호출을 20초 동안 확인하지 않으면 교무실 화면에 TTS와 함께 뜬다(기본 설정)."""
+def test_default_pc_then_board_with_tts_together_after_30s(world, bare_client, settings):
+    """사용자 지시: PC 앱에 뜬 호출을 30초 동안 확인하지 않으면 교무실 화면에 TTS와 함께 뜬다(기본 설정)."""
     from tests.test_desk_note_tts import _tick as tts_tick
 
-    assert (settings.ESCALATION_STEP_S, settings.BOARD_TTS_MODE) == (20, "immediate")
+    assert (settings.ESCALATION_STEP_S, settings.BOARD_TTS_MODE) == (30, "immediate")
     w = world
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
     bloop, bsub = _board(w)
     call(bare_client, w)
-    clock.advance(seconds=19)
+    clock.advance(seconds=29)
     assert _tick(settings) == 0 and tts_tick(settings) == 0  # PC만. 화면도 음성도 아직
     clock.advance(seconds=1)
     assert _tick(settings) == 1  # 화면 단계
@@ -138,7 +138,7 @@ def test_default_pc_then_board_with_tts_together_after_20s(world, bare_client, s
     _drain(aloop, asub)
 
 
-def test_answer_within_20s_means_no_tts(world, bare_client, settings):
+def test_answer_within_30s_means_no_tts(world, bare_client, settings):
     from tests.test_desk_note_tts import _tick as tts_tick
 
     w = world

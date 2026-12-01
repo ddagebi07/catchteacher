@@ -16,7 +16,6 @@ from typing import Any
 from app.config import Settings
 
 CACHE_MAX = 20
-TEST_TEXT_ARGS = ("홍길동",)
 
 
 class TtsError(Exception):

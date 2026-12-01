@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
    echo 'TC_TTS_ENGINE=polly' | sudo tee -a /etc/teachercall/env
    sudo systemctl restart teachercall
    ```
-3. 공용 화면을 새로 고치고 오른쪽 위 "🔊 음성 시험"을 누른다. 서버 음성이 안 되면 `sudo journalctl -u teachercall -n 50`을 본다. 리전을 바꾸려면 `TC_POLLY_REGION`.
+3. 공용 화면을 새로 고치고, 시험 호출을 하나 걸어 목소리가 나는지 본다(음성 시험 버튼은 없앴다). 서버 음성이 안 되면 `sudo journalctl -u teachercall -n 50`을 본다. 리전을 바꾸려면 `TC_POLLY_REGION`.
 
 비용: 신경망 음성은 100만 글자당 약 16달러이고, 안내 한 번이 40자쯤이라 한 달 수백 번이면 몇 센트다(첫 12개월은 매달 100만 글자 무료).
 

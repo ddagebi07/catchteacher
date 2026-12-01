@@ -37,7 +37,7 @@ export interface TeacherStatus {
 /** GET/PUT /teacher/presence */
 export interface MyPresence {
   status: PresenceStatus;
-  source: "manual" | "schedule" | "agent" | "hours" | "lunch";
+  source: "manual" | "schedule" | "agent" | "hours" | "lunch" | "absence";
   call_mode: CallMode;
   callable: boolean;
   /** 직접 바꾼 재실이 끝나는 시각(다음 교시 경계). 시간표대로면 null */

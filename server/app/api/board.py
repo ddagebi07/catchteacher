@@ -32,11 +32,6 @@ def _audio(text: str, settings: Settings) -> Response:
     return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
-@router.get("/tts/test", summary="음성 시험 문구(홍길동 선생님, 일 공 이 공삼 학생이…)", response_class=Response)
-def tts_test(_: Auth = Depends(DISPLAY), settings: Settings = Depends(get_settings)) -> Response:
-    return _audio(tts.announcement_text(*tts.TEST_TEXT_ARGS), settings)
-
-
 @router.get("/tts/calls/{call_id}", summary="호출 안내 음성(mp3)", response_class=Response)
 def tts_call(
     call_id: str,

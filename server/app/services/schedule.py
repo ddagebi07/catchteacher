@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import CalendarDay, Period, TimetableEntry
+from app.models import CalendarDay, Period, TeacherAbsence, TimetableEntry
 
 
 @dataclass(frozen=True)
@@ -78,6 +78,22 @@ def teaching_ids(db: Session, ctx: Context) -> set[int]:
             )
         ).all()
     )
+
+
+def absent_ids(db: Session, ctx: Context, now: datetime) -> set[int]:
+    """지금 요일별 결근(teacher_absences)에 걸린 교사 id. 교시를 정했으면 그 교시가 시작한 뒤부터다."""
+    rows = db.execute(
+        select(TeacherAbsence.teacher_id, TeacherAbsence.from_period_no).where(TeacherAbsence.weekday == ctx.weekday)
+    ).all()
+    if not rows:
+        return set()
+    starts = {p.period_no: p.start_time for p in periods_of(db, ctx.weekday)}
+    t = now.astimezone(clock.TZ).time()
+    out: set[int] = set()
+    for tid, from_no in rows:
+        if from_no is None or (from_no in starts and t >= starts[from_no]):
+            out.add(tid)
+    return out
 
 
 def class_places(db: Session, ctx: Context) -> dict[int, str]:

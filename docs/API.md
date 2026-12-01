@@ -74,6 +74,7 @@ flowchart LR
 | `GET /api/admin/teachers` | admin | ✅ (모든 `/api/admin/*`: 관리자 기기 또는 관리자 권한 선생님의 웹·앱 기기. `/api/me`의 `can_admin`) |
 | `POST /api/admin/pair-codes` | admin | ✅ `{target, teacher_id?, office_id?}` → 1회용 코드(응답 본문만, `no-store`) |
 | `GET /api/admin/devices`, `POST /api/admin/devices/{id}/revoke` | admin | ✅ 기기 목록, 폐기(자기 기기는 409) |
+| `PUT /api/admin/teachers/{id}/absences` | admin | ✅ 요일별 결근 `[{weekday 1~5, from_period_no?}]`(없으면 하루 종일). 그 시간에는 부재중(source `absence`) |
 | `GET /api/admin/roster` | admin | ✅ 교무실·선생님 전체(꺼진 것 포함) |
 | `POST /api/admin/offices`, `PATCH /api/admin/offices/{id}` | admin | ✅ 추가, 이름·켜기/끄기(선생님이 있으면 못 끔) |
 | `POST /api/admin/teachers`, `PATCH /api/admin/teachers/{id}` | admin | ✅ 추가, 이름·교무실·켜기/끄기·관리자 권한(`is_admin`). `roster.changed` 이벤트 |
@@ -96,7 +97,7 @@ flowchart LR
 | `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
 | `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
-| `GET /api/board/tts/calls/{id}`, `GET /api/board/tts/test` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |
+| `GET /api/board/tts/calls/{id}` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |
 | `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 교사 기기는 생성 즉시 `call.created`(목록). 알림 단계(PLAN 3.3: PC → 휴대폰 → 교무실 화면, 45초 간격)마다 그 채널에 `call.alert`. 공용 화면은 화면 단계에 온 호출만 보이고, 음성 안내 시점에 `call.announce`. 교사 PC 앱에는 수업 시작 `TC_CLASS_NOTICE_LEAD_MIN`분(기본 3) 전에 `class.upcoming {teacher_id, period_no, label, start, minutes, place}`를 교시마다 한 번 |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |

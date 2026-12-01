@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, get, patch, post } from "../api/client";
+import { ApiError, get, patch, post, put } from "../api/client";
 import { AdminNav } from "../components/AdminNav";
 import { tName } from "../components/common";
 import "./admin.css";
 
 // 교무실·선생님 명단 관리(사용자 지시 2026-12-01). 지우지 않고 끄기만 한다(지난 기록 보존).
 interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number; location?: string | null }
-interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean; timetable_name?: string | null }
-interface Roster { offices: OfficeRow[]; teachers: TeacherRow[] }
+interface Absence { weekday: number; from_period_no: number | null }
+interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean; timetable_name?: string | null; absences: Absence[] }
+interface PeriodChoice { weekday: number; period_no: number; label: string; start_time: string }
+interface Roster { offices: OfficeRow[]; teachers: TeacherRow[]; periods: PeriodChoice[] }
 type Msg = { tone: "danger" | "success"; text: string } | null;
 
 export function AdminRosterPage() {
@@ -66,7 +68,7 @@ export function AdminRosterPage() {
           </div>
           {shown.length === 0 && <p className="muted">선생님이 없어요.</p>}
           {shown.map((t) => (
-            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}-${t.is_admin}-${t.timetable_name ?? ""}`} t={t} offices={activeOffices} run={run} />
+            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}-${t.is_admin}-${t.timetable_name ?? ""}-${JSON.stringify(t.absences)}`} t={t} offices={activeOffices} periods={roster.periods} run={run} />
           ))}
           {current !== "off" && <AddTeacher officeId={current} offices={activeOffices} run={run} />}
           <p className="muted">
@@ -113,7 +115,7 @@ function AddOffice({ run }: { run: Run }) {
   );
 }
 
-function TeacherItem({ t, offices, run }: { t: TeacherRow; offices: OfficeRow[]; run: Run }) {
+function TeacherItem({ t, offices, periods, run }: { t: TeacherRow; offices: OfficeRow[]; periods: PeriodChoice[]; run: Run }) {
   const [name, setName] = useState(t.name);
   const [office, setOffice] = useState(t.office_id);
   const [alias, setAlias] = useState(t.timetable_name ?? "");
@@ -147,6 +149,53 @@ function TeacherItem({ t, offices, run }: { t: TeacherRow; offices: OfficeRow[];
           t.active ? `${tName(t.name)}을(를) 껐어요. 자리 배치에서도 빠졌어요.` : `${tName(t.name)}을(를) 켰어요. 자리 배치에 다시 넣어 주세요.`)}>
         {t.active ? "끄기" : "켜기"}
       </button>
+      {t.active && <AbsenceEditor t={t} periods={periods} run={run} />}
+    </div>
+  );
+}
+
+const WEEKDAYS = ["월", "화", "수", "목", "금"];
+
+/** 요일별 결근(사용자 지시 2026-12-01): 어떤 요일은 하루 종일, 또는 몇 교시부터 출근하지 않는 선생님. 그 시간에는 부재중으로 보인다. */
+function AbsenceEditor({ t, periods, run }: { t: TeacherRow; periods: PeriodChoice[]; run: Run }) {
+  // 요일마다 "" = 출근, "all" = 하루 종일 결근, 숫자 = 그 교시부터 결근
+  const initial = (wd: number) => {
+    const a = t.absences.find((x) => x.weekday === wd);
+    return a ? (a.from_period_no == null ? "all" : String(a.from_period_no)) : "";
+  };
+  const [vals, setVals] = useState<string[]>(() => WEEKDAYS.map((_, i) => initial(i + 1)));
+  const [open, setOpen] = useState(t.absences.length > 0);
+  const changed = vals.some((v, i) => v !== initial(i + 1));
+  const summary = t.absences.map((a) => `${WEEKDAYS[a.weekday - 1]} ${a.from_period_no == null ? "종일" : `${periods.find((p) => p.weekday === a.weekday && p.period_no === a.from_period_no)?.label ?? "일부"}부터`}`).join(", ");
+  const save = () =>
+    run(
+      () => put(`/admin/teachers/${t.id}/absences`, vals.flatMap((v, i) => (v === "" ? [] : [{ weekday: i + 1, from_period_no: v === "all" ? null : Number(v) }]))),
+      "결근 설정을 저장했어요. 그 시간에는 부재중으로 보여요.",
+    );
+  return (
+    <div className="absence-box">
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        요일별 결근{summary ? ` (${summary})` : ""}
+      </button>
+      {open && (
+        <div className="absence-grid">
+          <p className="muted">출근하지 않는 요일을 고르면 그 시간에는 '부재중'으로 보여요. 직접 '재실'을 누르면 그 전환이 우선해요.</p>
+          {WEEKDAYS.map((name, i) => (
+            <label key={name} className="absence-row">
+              <span>{name}요일</span>
+              <select className="input" value={vals[i]} aria-label={`${name}요일 결근`}
+                onChange={(e) => setVals(vals.map((v, j) => (j === i ? e.target.value : v)))}>
+                <option value="">출근</option>
+                <option value="all">하루 종일 결근</option>
+                {periods.filter((p) => p.weekday === i + 1).map((p) => (
+                  <option key={p.period_no} value={String(p.period_no)}>{p.label}({p.start_time})부터 결근</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <button type="button" className="btn primary" disabled={!changed} onClick={save}>결근 저장</button>
+        </div>
+      )}
     </div>
   );
 }

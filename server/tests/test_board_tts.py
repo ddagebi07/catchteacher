@@ -38,7 +38,11 @@ def test_text_rule_matches_board():
 
 
 def test_disabled_by_default(world, bare_client):
-    assert bare_client.get("/api/board/tts/test", headers=world["board"]).json()["error"]["code"] == "tts_disabled"
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
+    assert bare_client.get(f"/api/board/tts/calls/{cid}", headers=w["board"]).json()["error"]["code"] == "tts_disabled"
+    assert bare_client.get("/api/board/tts/test", headers=w["board"]).status_code == 404  # 음성 시험은 없앴다
     assert bare_client.get("/api/snapshot", headers=world["board"]).json()["tts_engine"] == "browser"
 
 
@@ -62,14 +66,19 @@ def test_call_audio_for_own_office_only(world, bare_client, polly):
     assert bare_client.get("/api/board/tts/calls/nope", headers=w["board"]).status_code == 404
 
 
-def test_test_phrase_is_cached(world, bare_client, polly):
+def test_same_call_audio_is_cached(world, bare_client, polly):
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
     for _ in range(3):
-        assert bare_client.get("/api/board/tts/test", headers=world["board"]).status_code == 200
+        assert bare_client.get(f"/api/board/tts/calls/{cid}", headers=w["board"]).status_code == 200
     assert len(polly.calls) == 1
-    assert polly.calls[0]["Text"] == "홍길동 선생님, 학생이 기다리고 있습니다."
 
 
 def test_polly_failure_is_503(world, bare_client, polly):
     polly.fail = True
-    r = bare_client.get("/api/board/tts/test", headers=world["board"])
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
+    r = bare_client.get(f"/api/board/tts/calls/{cid}", headers=w["board"])
     assert r.status_code == 503 and r.json()["error"]["code"] == "tts_failed"
