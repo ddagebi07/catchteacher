@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtTest import QTest
 
 pytestmark = pytest.mark.skipif(os.environ.get("CATCHTEACHER_E2E") != "1", reason="CATCHTEACHER_E2E=1일 때만")
@@ -147,6 +148,9 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
         assert errors == []
     finally:
         b.stop()
+        b.deleteLater()  # Qt 객체를 정리하지 않으면 pytest 종료 때 가끔 비정상 종료(139)한다
+        QTest.qWait(50)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_wrong_code_message(server):
