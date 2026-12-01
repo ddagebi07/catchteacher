@@ -100,8 +100,8 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
             )
         ).all()
         for d in old:
-            d.revoked_at = now
-            audit.record(db, "device.revoked", f"device:{d.id}", {"reason": "replaced_agent"})
+            # 폐기와 함께 열린 SSE도 끊는다(PLAN 13: 폐기 기기의 SSE 즉시 종료). 트레이 앱은 401을 받고 다시 등록을 안내한다.
+            revoke_device(db, d, "replaced_agent")
     token = new_token()
     dev = Device(
         kind=device_kind,

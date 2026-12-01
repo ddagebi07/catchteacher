@@ -107,3 +107,29 @@ def test_revoked_device_is_401(seeded, bare_client):
     dev.revoked_at = clock.now()
     seeded.commit()
     assert bare_client.get("/api/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_new_agent_revokes_old_and_closes_its_stream(seeded, bare_client):
+    """교사당 PC 1대(B10): 새로 등록하면 이전 PC는 폐기되고 열려 있던 SSE도 바로 끊긴다(PLAN 13)."""
+    import asyncio
+
+    from app.services.events import CLOSE, Subscriber, broker
+
+    first = bare_client.post("/api/devices/pair", json={"code": teacher_code(seeded), "client": "agent"}).json()["token"]
+    old = seeded.scalar(select(Device).where(Device.token_hash == hash_secret(first)))
+    loop = asyncio.new_event_loop()
+    sub = Subscriber(device_id=old.id, kind="teacher_agent", teacher_id=old.teacher_id, office_id=None, loop=loop)
+    broker.subscribe(sub)
+    try:
+        r = bare_client.post("/api/devices/pair", json={"code": teacher_code(seeded), "client": "agent"})
+        assert r.status_code == 200
+        loop.run_until_complete(asyncio.sleep(0.01))
+        items = []
+        while not sub.queue.empty():
+            items.append(sub.queue.get_nowait())
+        assert CLOSE in items
+    finally:
+        broker.unsubscribe(sub)
+        loop.close()
+    me = bare_client.get("/api/me", headers={"Authorization": f"Bearer {first}"})
+    assert me.status_code == 401

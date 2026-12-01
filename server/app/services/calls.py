@@ -1,6 +1,6 @@
-"""호출 상태 기계(PLAN 3.2). 최소 구성: 알림은 교무실 공용 화면(1단계)과 교사 화면 목록만.
+"""호출 상태 기계(PLAN 3.2). 알림 단계는 services/escalation.py(PC → 휴대폰 → 교무실 화면).
 
-노트북 팝업(2단계)과 휴대폰 푸시(3단계)는 아직 없다.
+교사의 모든 기기는 생성 즉시 call.created로 목록을 갱신한다. 소리·팝업은 단계별 call.alert에서만.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from app import clock
 from app.config import Settings
 from app.db import queue_event
 from app.errors import ApiError
-from app.models import Call, Delivery, Device, Student, Teacher
+from app.models import Call, Device, Student, Teacher
 from app.security import mask_student_id
 from app.services import events
 from app.services import presence as presence_service
@@ -132,17 +132,14 @@ def create(
     except IntegrityError as e:  # 같은 학생의 동시 생성: 부분 유니크 인덱스
         raise ApiError(409, "call_in_progress", "이미 기다리는 호출이 있습니다.") from e
 
-    # 1단계: 교무실 공용 화면이 접속 중이면 알림.
-    shown = events.broker.connected(events.office_displays(teacher.office_id))
-    call.level = 1
-    db.add(Delivery(call_id=call.id, level=1, channel="monitor", result="sent" if shown else "skipped", at=now))
+    # 목록 갱신(소리 없음)을 먼저 보내고, 알림 단계를 1단계(교사 PC)부터 시작한다.
+    from app.services import escalation
+
     data = to_dict(call, teacher)
-    data["reachable"] = shown or events.broker.connected(events.teacher_devices(teacher.id))
+    data["reachable"] = events.broker.connected(events.teacher_devices(teacher.id)) or events.broker.connected(
+        events.office_displays(teacher.office_id))
     queue_event(db, "call.created", data, events.any_of(events.teacher_devices(teacher.id), events.device(origin.id)))
-    if shown:
-        queue_event(db, "call.alert", data, events.office_displays(teacher.office_id))
-    call.next_announce_at = first_announce_at(settings, now, teacher_reachable=events.broker.connected(
-        events.teacher_devices(teacher.id)))
+    escalation.advance(db, settings, call, teacher, escalation.LEVEL_LAPTOP, now)
     log.info("호출 생성: call=%s teacher=%s student=%s", call.id, teacher.id, mask_student_id(student_id))
     return call
 

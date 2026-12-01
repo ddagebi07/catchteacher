@@ -100,6 +100,11 @@ def teacher_devices(teacher_id: int) -> Target:
     return lambda s: s.kind in TEACHER and s.teacher_id == teacher_id
 
 
+def teacher_agents(teacher_id: int) -> Target:
+    """교사 PC 트레이 앱만(알림 1단계)."""
+    return lambda s: s.kind == "teacher_agent" and s.teacher_id == teacher_id
+
+
 def office_displays(office_id: int) -> Target:
     return lambda s: s.kind in DISPLAY and s.office_id == office_id
 

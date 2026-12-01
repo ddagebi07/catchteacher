@@ -32,10 +32,12 @@ _last_presence_refresh = float("-inf")
 def _tick(settings: Settings) -> None:
     global _last_presence_refresh
     from app.services import calls as call_service
+    from app.services import escalation
     from app.services import presence as presence_service
 
     with session_scope() as db:
         call_service.expire_due(db)
+        escalation.escalate_due(db, settings)
         call_service.announce_due(db, settings)
         presence_service.expire_notes(db)
         # 재실 자동 판정(시간표·근무 시간)은 10초마다(PLAN 3.1)

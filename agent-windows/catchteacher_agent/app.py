@@ -1,0 +1,264 @@
+"""트레이 아이콘, 팝업, 알림 창을 백엔드(T0: 시험 모드)와 연결한다."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+from datetime import date, datetime
+
+from PySide6.QtCore import QPoint, QRect, QTimer
+from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+
+from catchteacher_agent import APP_NAME, config, win_signals
+from catchteacher_agent.geometry import Rect, popup_position
+from catchteacher_agent.icon import make_icon
+from catchteacher_agent.sound import ensure_chime
+from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_line
+from catchteacher_agent.ui.alert import AlertWindow
+from catchteacher_agent.ui.popup import Popup
+from catchteacher_agent.ui.style import stylesheet
+
+log = logging.getLogger("catchteacher")
+IDLE_LOG_S = 30
+REPEAT_SOUND_MS = 30_000  # 처음 1번 + 30초 뒤 1번(TOOLBAR_PLAN Q9 기본안)
+
+SIGNAL_LABEL = {"lock": "잠금", "unlock": "잠금 해제", "suspend": "절전", "resume": "절전 복귀"}
+
+
+def _rect(r: QRect) -> Rect:
+    return Rect(r.x(), r.y(), r.width(), r.height())
+
+
+class TrayApp:
+    RESTART = 77  # app.exit 코드: 다시 등록 창으로
+
+    def __init__(self, app: QApplication, backend) -> None:  # noqa: ANN001
+        self.app = app
+        self.backend = backend
+        self.exit_notice = ""
+        self.unregistered = False
+        self.folder = config.app_dir()
+        self.settings = config.load(self.folder)
+        self.chime = str(ensure_chime(self.folder))
+        self.last_signal = "아직 없음"
+        self.calls_tab_viewed = False
+
+        app.setStyleSheet(stylesheet())
+        hints = QGuiApplication.styleHints()
+        if hints is not None:
+            hints.colorSchemeChanged.connect(lambda _s: app.setStyleSheet(stylesheet()))
+
+        self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister})
+        self.popup.tab_changed.connect(self._on_tab)
+        self.alert = AlertWindow(backend.respond, self.open_popup)
+
+        self.tray = QSystemTrayIcon()
+        self.tray.activated.connect(self._on_activated)
+        menu = QMenu()
+        self.menu_status = menu.addAction("")
+        self.menu_status.setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("팝업 열기", self.open_popup)
+        menu.addAction("종료", self.quit)
+        self.tray.setContextMenu(menu)
+        self._menu = menu
+
+        backend.changed.connect(self.render)
+        backend.alert.connect(self.on_alert)
+        backend.closed.connect(self.on_closed)
+        backend.busy.connect(self._busy)
+        if hasattr(backend, "error"):
+            backend.error.connect(self.on_error)
+        if hasattr(backend, "unauthorized"):
+            backend.unauthorized.connect(self.on_unauthorized)
+
+        # Windows 신호(T0: 기록만, T4에서 서버로 보낸다)
+        self.signal_host = QWidget()  # 잠금 알림을 받을 숨은 창
+        self.signal_filter = win_signals.SessionEventFilter(self.on_signal)
+        app.installNativeEventFilter(self.signal_filter)
+        if win_signals.IS_WINDOWS:
+            ok = win_signals.register_session_notification(int(self.signal_host.winId()))
+            log.info("잠금 알림 등록 %s", "성공" if ok else "실패")
+
+        self.ticker = QTimer()
+        self.ticker.timeout.connect(self._tick)
+        self.ticker.start(1000)
+        self._tick_n = 0
+        self.sound_repeat = QTimer()
+        self.sound_repeat.setSingleShot(True)
+        self.sound_repeat.timeout.connect(self._repeat_sound)
+
+        self.popup.set_settings(self.settings.sound, self._autostart_state())
+        self.render(backend.state)
+        self.tray.show()
+        log.info("시작")
+
+    # ── 그리기 ───────────────────────────────
+    def render(self, st: ViewState) -> None:
+        st_seen = self.settings.seen_for_today(date.today())
+        if st.seen_missed != st_seen:
+            self.backend.set_seen(st_seen)  # 다시 changed가 온다
+            return
+        self.tray.setIcon(make_icon(icon_spec(st)))
+        line = status_line(st)
+        self.tray.setToolTip(f"{APP_NAME} · {line}")
+        self.menu_status.setText(line)
+        self.popup.render(st)
+        if not getattr(self.backend, "is_demo", False):
+            who = f"{self.backend.teacher_name} 선생님" if self.backend.teacher_name else "선생님"
+            self.popup.set_identity(f"등록: {who} · {self.backend.server_url.split('://')[-1]}")
+        if self.alert.isVisible() and self.alert.call and self.alert.call.id not in {c.id for c in st.pending}:
+            self.alert.hide()
+
+    def _busy(self, busy: bool) -> None:
+        self.popup.set_busy(busy)
+        self.alert.set_busy(busy)
+
+    def _tick(self) -> None:
+        self.popup.tick()
+        self.alert.tick()
+        self._tick_n += 1
+        idle = None
+        try:
+            idle = win_signals.get_idle_seconds()
+        except OSError as e:
+            log.warning("유휴 시간 읽기 실패: %s", e)
+        if self._tick_n % IDLE_LOG_S == 0 and idle is not None:
+            log.info("유휴 %d초", idle)
+        idle_text = f"{idle}초" if idle is not None else "(Windows에서만)"
+        self.popup.set_signal_text(f"PC 신호(아직 서버로 보내지 않고 기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
+        if not self.popup.isVisible() and self.calls_tab_viewed:
+            self._mark_missed_seen()
+
+    # ── 팝업 ─────────────────────────────────
+    def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            if self.popup.isVisible():
+                self.popup.hide()
+            else:
+                self.open_popup()
+
+    def open_popup(self, tab: int | None = None) -> None:
+        if tab is None and (self.backend.state.pending or self.backend.state.unseen_missed):
+            tab = 1
+        if tab is not None:
+            self.popup.show_tab(tab)
+        geo = self.tray.geometry()
+        anchor = _rect(geo) if geo.isValid() and not geo.isEmpty() else Rect(QCursor.pos().x(), QCursor.pos().y(), 1, 1)
+        screen = QGuiApplication.screenAt(QPoint(anchor.cx, anchor.cy)) or QGuiApplication.primaryScreen()
+        x, y = popup_position(anchor, self.popup.width(), self.popup.height(), _rect(screen.availableGeometry()))
+        self.popup.move(x, y)
+        self.popup.show()
+        self.popup.activateWindow()
+        if self.popup.stack.currentIndex() == 1:
+            self.calls_tab_viewed = True
+
+    def _on_tab(self, i: int) -> None:
+        if i == 1 and self.popup.isVisible():
+            self.calls_tab_viewed = True
+
+    def _mark_missed_seen(self) -> None:
+        """호출 탭을 본 뒤 팝업이 닫히면 그때까지의 부재중을 확인한 것으로 친다(숫자에서 빠짐)."""
+        self.calls_tab_viewed = False
+        ids = {c.id for c in self.backend.state.missed}
+        if ids - set(self.backend.state.seen_missed):
+            self.settings.mark_seen(date.today(), ids)
+            config.save(self.settings, self.folder)
+            self.backend.set_seen(self.settings.seen_for_today(date.today()))
+
+    # ── 호출 ─────────────────────────────────
+    def on_alert(self, call) -> None:  # noqa: ANN001
+        log.info("호출 알림 %s %s", mask_student(call.student_id), call.category)
+        pending = self.backend.state.pending
+        self.alert.show_call(pending[0] if pending else call, len(pending))
+        self._place_alert()
+        self.alert.show()
+        self._play()
+        self.sound_repeat.start(REPEAT_SOUND_MS)
+
+    def _place_alert(self) -> None:
+        screen = QGuiApplication.primaryScreen()
+        geo = self.tray.geometry()
+        if geo.isValid() and not geo.isEmpty():
+            screen = QGuiApplication.screenAt(geo.center()) or screen
+        a = screen.availableGeometry()
+        self.alert.adjustSize()
+        self.alert.move(a.right() - self.alert.width() - 12, a.bottom() - self.alert.height() - 12)
+
+    def on_closed(self, call_id: str) -> None:
+        if self.alert.call and self.alert.call.id == call_id:
+            pending = [c for c in self.backend.state.pending if c.id != call_id]
+            if pending:
+                self.alert.show_call(pending[0], len(pending))
+                self._place_alert()
+            else:
+                self.alert.hide()
+                self.sound_repeat.stop()
+
+    def _play(self) -> None:
+        if not self.settings.sound:
+            return
+        if not win_signals.play_wav(self.chime):
+            QApplication.beep()
+
+    def _repeat_sound(self) -> None:
+        if self.alert.isVisible() and self.backend.state.pending:
+            self._play()
+
+    # ── 신호와 설정 ──────────────────────────
+    def on_signal(self, kind: str) -> None:
+        self.last_signal = f"{SIGNAL_LABEL[kind]}({datetime.now():%H:%M:%S})"
+        log.info("PC 신호 %s", kind)
+
+    def set_sound(self, on: bool) -> None:
+        self.settings.sound = on
+        config.save(self.settings, self.folder)
+
+    def _autostart_state(self) -> bool | None:
+        return win_signals.autostart_enabled() if win_signals.autostart_supported() else None
+
+    def set_autostart(self, on: bool) -> None:
+        # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다.
+        win_signals.set_autostart(on, os.path.abspath(sys.argv[0]))
+        self.popup.set_settings(self.settings.sound, self._autostart_state())
+
+    def on_error(self, text: str) -> None:
+        self.popup.show_error(text)
+        if not self.popup.isVisible():
+            self.tray.showMessage(APP_NAME, text, QSystemTrayIcon.MessageIcon.Warning, 5000)
+
+    def on_unauthorized(self) -> None:
+        log.info("서버가 이 PC의 등록을 받지 않음(폐기됨)")
+        self.exit_notice = "이 PC의 등록이 해제되었습니다. 다시 등록해 주세요."
+        self._leave(self.RESTART)
+
+    def unregister(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        self.popup.hide()
+        ok = QMessageBox.question(
+            None, APP_NAME,
+            "이 PC의 등록을 해제할까요? 다시 쓰려면 관리자에게 새 등록 코드를 받아야 합니다.",
+        )
+        if ok != QMessageBox.StandardButton.Yes:
+            return
+        log.info("사용자가 등록 해제")
+        self.exit_notice = ""
+        self.unregistered = False
+        self.unregistered = True
+        self._leave(self.RESTART)
+
+    def _leave(self, code: int) -> None:
+        self.popup.hide()
+        self.alert.hide()
+        self.ticker.stop()
+        self.sound_repeat.stop()
+        self.app.removeNativeEventFilter(self.signal_filter)
+        self.tray.hide()
+        self.app.exit(code)
+
+    def quit(self) -> None:
+        log.info("종료")
+        self._leave(0)

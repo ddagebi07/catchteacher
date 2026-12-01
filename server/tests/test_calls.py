@@ -196,8 +196,9 @@ def test_board_gets_alert_and_delivery_recorded(world, bare_client):
     bare_client.post(f"/api/calls/{cid}/respond", json={"action": "now"}, headers=w["teacher1"])
     assert _drain(loop, sub) == ["call.alert", "call.closed"]
     assert _drain(tloop, tsub) == ["call.created", "call.closed"]
-    d = w["db"].scalar(select(Delivery).where(Delivery.call_id == cid))
-    assert (d.channel, d.result) == ("monitor", "sent")
+    # 교사 PC 앱도 휴대폰 알림도 없으면 바로 교무실 화면(PLAN 3.3: PC → 휴대폰 → 교무실 화면)
+    rows = w["db"].scalars(select(Delivery).where(Delivery.call_id == cid).order_by(Delivery.level)).all()
+    assert [(d.channel, d.result) for d in rows] == [("laptop", "skipped"), ("phone", "skipped"), ("monitor", "sent")]
 
 
 def test_no_board_connected_records_skipped(world, bare_client):

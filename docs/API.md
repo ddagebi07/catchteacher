@@ -92,7 +92,7 @@ flowchart LR
 | `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
 | `GET /api/board/tts/calls/{id}`, `GET /api/board/tts/test` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |
-| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 공용 화면에는 음성 안내 시점에 `call.announce` |
+| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 교사 기기는 생성 즉시 `call.created`(목록). 알림 단계(PLAN 3.3: PC → 휴대폰 → 교무실 화면, 45초 간격)마다 그 채널에 `call.alert`. 공용 화면은 화면 단계에 온 호출만 보이고, 음성 안내 시점에 `call.announce` |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |
 | `POST·DELETE /api/push/fcm` | teacher_app | ⏳ (M7b) |
