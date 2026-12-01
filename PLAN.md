@@ -434,6 +434,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 - 토큰은 keyring(Windows 자격 증명 관리자). 설정 파일은 `%APPDATA%\TeacherCall`.
 - 중복 실행 방지 mutex. 자동 실행은 HKCU Run 키.
 - `build.ps1`과 GitHub Actions(Windows 실행기): Nuitka로 컴파일한 exe. 서명 없는 exe는 SmartScreen이나 백신이 막을 수 있다. 시범 노트북 1대에서 먼저 확인한다. 보안 기능을 끄는 방식으로 해결하지 않는다.
+- 자동 업데이트(사용자 지시 2026-12-01): main 병합 때 GitHub Actions가 빌드 번호(실행 번호)를 넣은 exe를 GitHub Release(`agent-b<번호>`)로 올리고, 서버가 10분마다(`deploy/fetch-agent.sh`) SHA-256을 확인해 받아 둔다. PC는 시작 20초 뒤와 1시간마다 서버 `GET /api/agent/latest`를 보고 새 빌드면 `GET /api/agent/download`로 받아(해시 확인) `%APPDATA%\TeacherCall\update`에 둔다. 호출이 없고 팝업이 닫혀 있고 PC를 10분 안 썼을 때, 아니면 다음 시작 때 `CatchTeacher.exe`를 `.old`로 바꾸고 새 파일을 그 자리에 둔 뒤 다시 띄운다. 설정에서 끌 수 있다. 개발 실행(빌드 0)은 하지 않는다. 교사 PC는 이 서버에만 닿으면 된다.
 - Windows 전용 호출은 `win_signals.py`(와 그것을 쓰는 창 코드)에 모으고, 나머지는 Linux에서도 테스트되게 한다.
 
 ## 8. 교무실 모니터 (Zero 2 W)

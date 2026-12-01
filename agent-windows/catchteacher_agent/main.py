@@ -20,9 +20,18 @@ def self_test(path: str) -> int:
 
     import httpx
 
-    from catchteacher_agent import VERSION
+    import os
 
-    result = {"version": VERSION, "keyring": credentials.backend_name(), "httpx": httpx.__version__}
+    from catchteacher_agent import BUILD, VERSION, updater
+
+    result = {
+        "version": VERSION,
+        "build": BUILD,
+        "keyring": credentials.backend_name(),
+        "httpx": httpx.__version__,
+        "argv0": os.path.abspath(sys.argv[0]),
+        "exe_path": str(updater.exe_path() or ""),  # 자동 업데이트가 교체할 파일(컴파일한 exe에서만 값이 있다)
+    }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False)
     return 0
@@ -39,12 +48,21 @@ def main() -> int:
     folder = config.app_dir()
     log = config.setup_logging(folder)
     lock = QLockFile(str(folder / "agent.lock"))  # 중복 실행 방지(PLAN 7.3)
-    if not lock.tryLock(100):
+    # 업데이트로 다시 뜬 경우 이전 프로그램이 끝나기를 기다린다.
+    if not lock.tryLock(15000 if "--after-update" in sys.argv else 100):
         QMessageBox.information(None, APP_NAME, "이미 실행 중입니다. 작업표시줄 오른쪽 아이콘을 눌러 주세요.")
         return 0
     if not QSystemTrayIcon.isSystemTrayAvailable():
         QMessageBox.warning(None, APP_NAME, "알림 영역(트레이)을 쓸 수 없는 환경입니다.")
         return 1
+
+    from catchteacher_agent import updater
+
+    updater.cleanup_old(folder)
+    if "--demo" not in sys.argv and config.load(folder).auto_update and updater.apply_at_start(folder):
+        log.info("받아 둔 새 버전으로 바꿔 다시 시작")
+        lock.unlock()
+        return 0
 
     from catchteacher_agent.app import TrayApp
     from catchteacher_agent.ui.style import stylesheet

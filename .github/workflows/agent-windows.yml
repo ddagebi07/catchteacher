@@ -55,19 +55,69 @@ jobs:
       - run: uv run pytest
         env:
           QT_QPA_PLATFORM: offscreen
-      - run: ./build.ps1
-      - name: 컴파일한 exe 점검(자격 증명 저장소가 Windows 자격 증명 관리자인지)
+      - run: ./build.ps1 -Build ${{ github.run_number }}
+      - name: 컴파일한 exe 점검(자격 증명 저장소, 빌드 번호, 자동 업데이트가 교체할 파일 경로)
         run: |
           $out = "$env:RUNNER_TEMP\selftest.json"
           Start-Process -FilePath build/CatchTeacher.exe -ArgumentList "--self-test", $out -Wait
           Get-Content $out
-          if (-not (Select-String -Path $out -Pattern "WinVaultKeyring" -Quiet)) { throw "keyring 백엔드가 Windows 자격 증명 관리자가 아님" }
-      - name: SHA-256
-        run: (Get-FileHash build/CatchTeacher.exe -Algorithm SHA256).Hash | Tee-Object build/CatchTeacher.exe.sha256
+          $r = Get-Content $out -Raw | ConvertFrom-Json
+          if ($r.keyring -notmatch "WinVaultKeyring") { throw "keyring 백엔드가 Windows 자격 증명 관리자가 아님" }
+          if ($r.build -ne [int]"${{ github.run_number }}") { throw "exe에 빌드 번호가 들어가지 않음: $($r.build)" }
+          $built = (Resolve-Path build/CatchTeacher.exe).Path
+          if ($r.exe_path -ne $built) { throw "자동 업데이트가 교체할 경로가 exe 위치와 다름: '$($r.exe_path)' != '$built'" }
+      - name: SHA-256과 최신판 정보(latest.json)
+        run: |
+          $sha = (Get-FileHash build/CatchTeacher.exe -Algorithm SHA256).Hash.ToLower()
+          $sha | Tee-Object build/CatchTeacher.exe.sha256
+          $b = [int]"${{ github.run_number }}"
+          [ordered]@{
+            build = $b; version = "0.4.$b"; sha256 = $sha
+            size = (Get-Item build/CatchTeacher.exe).Length
+            commit = "${{ github.sha }}".Substring(0, 7)
+          } | ConvertTo-Json | Set-Content -Encoding utf8 build/latest.json
+          Get-Content build/latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: CatchTeacher-exe
           path: |
             agent-windows/build/CatchTeacher.exe
             agent-windows/build/CatchTeacher.exe.sha256
+            agent-windows/build/latest.json
           retention-days: 30
+
+  # main에 합쳐질 때만, 프로그램이 바뀐 경우에만 GitHub Release로 올린다. 서버(deploy/fetch-agent.sh)가 10분마다 받아 가고,
+  # 교사 PC는 서버에서 받아 간다(학교 PC는 GitHub에 안 닿아도 된다).
+  release:
+    needs: [test-linux, build-windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: PC 프로그램이 바뀐 푸시인지 확인
+        id: changed
+        run: |
+          before="${{ github.event.before }}"
+          if [[ "$before" =~ ^0+$ ]]; then echo "yes=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files="$(gh api "repos/${{ github.repository }}/compare/${before}...${{ github.sha }}" --paginate --jq '.files[].filename')"
+          if echo "$files" | grep -qE '^(agent-windows/|web/src/theme/tokens\.css$|\.github/workflows/agent-windows\.yml$)'; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "yes=false" >> "$GITHUB_OUTPUT"; echo "PC 프로그램 변경 없음: 새 버전을 올리지 않습니다."
+          fi
+      - if: steps.changed.outputs.yes == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: CatchTeacher-exe
+          path: dist
+      - if: steps.changed.outputs.yes == 'true'
+        run: |
+          find dist -type f
+          exe="$(find dist -name CatchTeacher.exe)"; meta="$(find dist -name latest.json)"; sha="$(find dist -name CatchTeacher.exe.sha256)"
+          gh release create "agent-b${{ github.run_number }}" "$exe" "$meta" "$sha" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "교사 PC 프로그램 빌드 ${{ github.run_number }}" \
+            --notes "자동 빌드(서명 없음). SHA-256: $(cat "$sha")"

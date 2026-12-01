@@ -132,6 +132,7 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 | `teachercall.service` | 서버. 워커 1개, 전용 사용자, systemd 보안 옵션 |
 | `teachercall-backup.service`, `.timer`, `backup.sh` | 매일 백업, 14일 보관, 선택적 S3 |
 | `restore.sh` | 백업 복원(기존 DB는 옆에 남김) |
+| `teachercall-agent.service`, `.timer`, `fetch-agent.sh` | 10분마다 GitHub Releases의 교사 PC 프로그램 최신판을 받아 `/var/lib/teachercall/agent`에 둠(`/usr/local/sbin/teachercall-fetch-agent`). 끄기: `TC_AGENT_FETCH=false`. PC는 `/api/agent/latest`로 가져간다 |
 | `teachercall-update.service`, `.timer`, `auto-update.sh` | 10분마다 자동 업데이트(`/usr/local/sbin/teachercall-update`), 실패하면 되돌림 |
 | `teachercall-cli` | `/usr/local/bin/teachercall`. 관리 CLI를 서버와 같은 사용자·설정으로 실행 |
 | `env.example` | 설정 파일 원본 |

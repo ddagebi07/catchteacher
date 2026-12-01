@@ -19,6 +19,7 @@ from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_
 from catchteacher_agent.ui.alert import AlertWindow
 from catchteacher_agent.ui.popup import Popup
 from catchteacher_agent.ui.style import stylesheet
+from catchteacher_agent.updater import UpdateManager
 
 log = logging.getLogger("catchteacher")
 IDLE_LOG_S = 30
@@ -50,7 +51,8 @@ class TrayApp:
         if hints is not None:
             hints.colorSchemeChanged.connect(lambda _s: app.setStyleSheet(stylesheet()))
 
-        self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister})
+        self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister,
+                                   "auto_update": self.set_auto_update, "update_now": self.update_now})
         self.popup.tab_changed.connect(self._on_tab)
         self.alert = AlertWindow(backend.respond, self.open_popup)
 
@@ -90,7 +92,13 @@ class TrayApp:
         self.sound_repeat.setSingleShot(True)
         self.sound_repeat.timeout.connect(self._repeat_sound)
 
+        self.updater = None
+        if not getattr(backend, "is_demo", False):
+            self.updater = UpdateManager(backend.server_url, self.folder, self.settings.auto_update)
+            self.updater.status.connect(self.popup.set_update_text)
+
         self.popup.set_settings(self.settings.sound, self._autostart_state())
+        self._show_update_settings()
         self.render(backend.state)
         self.tray.show()
         log.info("시작")
@@ -129,6 +137,11 @@ class TrayApp:
             log.info("유휴 %d초", idle)
         idle_text = f"{idle}초" if idle is not None else "(Windows에서만)"
         self.popup.set_signal_text(f"PC 신호(아직 서버로 보내지 않고 기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
+        if self.updater is not None:
+            waiting = bool(self.backend.state.pending)
+            if self.updater.tick(idle, waiting, self.popup.isVisible() or self.alert.isVisible()):
+                self._leave(0)  # 새 버전이 떠서 이 프로그램은 끝난다
+                return
         if not self.popup.isVisible() and self.calls_tab_viewed:
             self._mark_missed_seen()
 
@@ -223,6 +236,26 @@ class TrayApp:
         # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다.
         win_signals.set_autostart(on, os.path.abspath(sys.argv[0]))
         self.popup.set_settings(self.settings.sound, self._autostart_state())
+
+    def _show_update_settings(self) -> None:
+        self.popup.set_update(self.settings.auto_update, self.updater is not None, self.updater.describe() if self.updater else "")
+
+    def set_auto_update(self, on: bool) -> None:
+        self.settings.auto_update = on
+        config.save(self.settings, self.folder)
+        if self.updater is not None:
+            self.updater.enabled = on
+        self._show_update_settings()
+
+    def update_now(self) -> None:
+        """받아 둔 새 버전이 있으면 지금 설치하고, 없으면 지금 확인한다."""
+        if self.updater is None:
+            return
+        if self.updater.pending and self.updater.install():
+            self._leave(0)
+            return
+        self.updater.check_now()
+        self.popup.set_update_text("확인하는 중…")
 
     def on_error(self, text: str) -> None:
         self.popup.show_error(text)
