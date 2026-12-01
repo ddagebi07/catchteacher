@@ -29,14 +29,25 @@ def test_three_tabs_switch(qapp):
 def test_mode_change_waits_for_backend(qapp):
     b, p = make(qapp)
     assert p.mode_buttons["present"].isChecked()
-    assert "dnd" not in p.mode_buttons  # 방해 금지 상태는 없앴다(사용자 지시 2026-12-01)
-    p.mode_buttons["away"].click()
+    p.mode_buttons["dnd"].click()
     # 응답 전: 아직 재실이 눌린 상태, 버튼 잠김(PLAN 3.1.1)
-    assert p.mode_buttons["present"].isChecked() and not p.mode_buttons["away"].isChecked()
+    assert p.mode_buttons["present"].isChecked() and not p.mode_buttons["dnd"].isChecked()
     assert not p.mode_buttons["away"].isEnabled()
     QTest.qWait(RESPONSE_DELAY_MS + 100)
-    assert p.mode_buttons["away"].isChecked() and not p.mode_buttons["present"].isChecked()
-    assert b.state.status == "AWAY"
+    assert p.mode_buttons["dnd"].isChecked() and not p.mode_buttons["present"].isChecked()
+    assert b.state.call_mode == "DND"
+
+
+def test_dnd_closes_pending_calls(qapp):
+    b, p = make(qapp)
+    closed = []
+    b.closed.connect(closed.append)
+    b.create_test_call()
+    assert len(b.state.pending) == 1
+    b.set_mode("dnd")
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert b.state.pending == [] and len(closed) == 1
+    assert b.state.missed[0].status == "UNAVAILABLE"
 
 
 def test_respond_removes_card(qapp):
@@ -50,7 +61,7 @@ def test_respond_removes_card(qapp):
 
 def test_selected_mode():
     assert selected_mode(ViewState(True, "IN_CLASS")) is None
-    assert selected_mode(ViewState(True, "AWAY")) == "away"
+    assert selected_mode(ViewState(True, "AWAY", "DND")) == "away"
 
 
 def test_class_notice_text_with_and_without_place():

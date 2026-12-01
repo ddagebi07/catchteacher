@@ -28,7 +28,7 @@ from PySide6.QtGui import QPixmap
 TABS = ("상태", "호출", "설정")
 POPUP_W = 340
 POPUP_H = 420
-RESULT_LABEL = {"EXPIRED": "응답 없이 끝남", "CANCELLED": "학생이 취소", "UNAVAILABLE": "호출을 받지 못하고 끝남"}
+RESULT_LABEL = {"EXPIRED": "응답 없이 끝남", "CANCELLED": "학생이 취소", "UNAVAILABLE": "방해 금지로 종료"}
 
 
 def selected_mode(st: ViewState) -> str | None:
@@ -36,7 +36,7 @@ def selected_mode(st: ViewState) -> str | None:
     if st.status == "AWAY":
         return "away"
     if st.status == "PRESENT":
-        return "present"
+        return "dnd" if st.call_mode == "DND" else "present"
     return None
 
 
@@ -128,7 +128,7 @@ class Popup(QWidget):
         self.mode_buttons: dict[str, QPushButton] = {}
         row = QHBoxLayout()
         row.setSpacing(6)
-        for key, text in (("present", "재실"), ("away", "부재")):
+        for key, text in (("present", "재실"), ("dnd", "방해 금지"), ("away", "부재")):
             b = QPushButton(text)
             b.setProperty("mode", key)
             b.setCheckable(True)

@@ -100,10 +100,15 @@ def test_snapshot_and_call_updates():
 
 
 def test_mode_requests():
-    free = ViewState(True, "PRESENT", True)
+    free = ViewState(True, "PRESENT", "FREE", True)
+    dnd = ViewState(True, "PRESENT", "DND", False)
+    away = ViewState(True, "AWAY", "FREE", False)
     assert mode_requests("present", free) == [("presence", "PRESENT")]
-    assert mode_requests("away", free) == [("presence", "AWAY")]
-    assert mode_requests("auto", free) == [("presence", "AUTO")]
+    assert mode_requests("present", dnd) == [("presence", "PRESENT"), ("call_mode", "FREE")]
+    assert mode_requests("dnd", free) == [("call_mode", "DND")]
+    assert mode_requests("dnd", away) == [("presence", "PRESENT"), ("call_mode", "DND")]
+    assert mode_requests("away", dnd) == [("presence", "AWAY")]
+    assert mode_requests("auto", dnd) == [("presence", "AUTO"), ("call_mode", "SCHEDULE")]
 
 
 def test_waitlist_requests_and_204():

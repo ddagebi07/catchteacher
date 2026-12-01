@@ -92,6 +92,9 @@ class ApiClient:
     def put_presence(self, status: str) -> dict:
         return self._req("PUT", "/teacher/presence", {"status": status})
 
+    def put_call_mode(self, mode: str) -> dict:
+        return self._req("PUT", "/teacher/call-mode", {"mode": mode})
+
     def waitlist(self) -> list[dict]:
         return self._req("GET", "/teacher/waitlist")
 

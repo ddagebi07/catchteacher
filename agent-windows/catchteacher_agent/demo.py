@@ -34,7 +34,7 @@ class DemoBackend(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self.state = ViewState(connected=True, status="PRESENT", callable=True)
+        self.state = ViewState(connected=True, status="PRESENT", call_mode="FREE", callable=True)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._expire)
         self._timer.start(1000)
@@ -51,16 +51,22 @@ class DemoBackend(QObject):
         QTimer.singleShot(RESPONSE_DELAY_MS, run)
 
     def set_mode(self, mode: str) -> None:
-        """mode: present / away / auto"""
+        """mode: present / dnd / away / auto"""
         table = {
-            "present": ("PRESENT", True),
-            "away": ("AWAY", False),
-            "auto": ("PRESENT", True),
+            "present": ("PRESENT", "FREE", True),
+            "dnd": ("PRESENT", "DND", False),
+            "away": ("AWAY", self.state.call_mode, False),
+            "auto": ("PRESENT", "FREE", True),
         }
-        status, callable_ = table[mode]
+        status, call_mode, callable_ = table[mode]
 
         def apply() -> None:
-            self.state = replace(self.state, status=status, callable=callable_)
+            calls = self.state.calls
+            if call_mode == "DND":  # 방해 금지가 되는 순간 대기 호출은 UNAVAILABLE(PLAN 3.1.1)
+                calls = tuple(replace(c, status="UNAVAILABLE") if c.is_pending else c for c in calls)
+                for c in self.state.pending:
+                    self.closed.emit(c.id)
+            self.state = replace(self.state, status=status, call_mode=call_mode, callable=callable_, calls=calls)
 
         self._later(apply)
 

@@ -101,10 +101,10 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
 
         b.set_mode("present")
         assert wait_until(lambda: b.state.status == "PRESENT" and b.state.callable)
-        b.set_mode("away")
-        assert wait_until(lambda: b.state.status == "AWAY" and not b.state.callable)
+        b.set_mode("dnd")
+        assert wait_until(lambda: b.state.call_mode == "DND" and not b.state.callable)
         b.set_mode("present")
-        assert wait_until(lambda: b.state.status == "PRESENT" and b.state.callable)
+        assert wait_until(lambda: b.state.call_mode == "FREE" and b.state.callable)
         b.set_note("회의 중")
         assert wait_until(lambda: b.state.note == "회의 중")
 
