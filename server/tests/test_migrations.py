@@ -60,3 +60,26 @@ def test_upgrade_with_existing_rows_referencing_teachers(tmp_path):
         assert c.execute(text("SELECT name, is_admin FROM teachers")).all() == [("홍길동", 0)]
         assert c.execute(text("SELECT count(*) FROM presence")).scalar() == 1
         assert c.execute(text("SELECT count(*) FROM sqlite_master WHERE name = '_alembic_tmp_teachers'")).scalar() == 0
+
+
+def test_old_desks_shrink_around_their_center(tmp_path):
+    """저장돼 있던 큰 책상은 가운데를 지키며 새 크기로 줄고, 이름표 상자는 그대로다."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "c6a2f8e3d915")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO offices (id, name, active) VALUES (1, '교무실A', 1)"))
+        for i in (1, 2):
+            c.execute(text("INSERT INTO teachers (id, office_id, name, auto_approve, unresponsive, missed_streak, active)"
+                           f" VALUES ({i}, 1, '교사{i}', 0, 0, 0, 1)"))
+        ins = "INSERT INTO seats (office_id, teacher_id, label, x, y, w, h, rot) VALUES (1, :t, :l, :x, :y, :w, :h, :r)"
+        c.execute(text(ins), {"t": 1, "l": "", "x": 100, "y": 100, "w": 160, "h": 192, "r": 0})
+        c.execute(text(ins), {"t": 2, "l": "", "x": 880, "y": 744, "w": 120, "h": 256, "r": 90})
+        c.execute(text(ins), {"t": None, "l": "출입문", "x": 0, "y": 0, "w": 150, "h": 120, "r": 0})
+    eng.dispose()
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.connect() as c:
+        rows = c.execute(text("SELECT x, y, w, h, rot FROM seats ORDER BY id")).all()
+    assert rows == [(130, 148, 100, 96, 0), (910, 792, 60, 160, 90), (0, 0, 150, 120, 0)]

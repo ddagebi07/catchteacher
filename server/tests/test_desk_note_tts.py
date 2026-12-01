@@ -44,7 +44,7 @@ def test_desk_size_fixed_and_rotation(world, bare_client):
 def test_desk_bounds_use_fixed_size(world, bare_client):
     w = world
     url = f"/api/admin/offices/{w['office'].id}/layout"
-    r = bare_client.put(url, json={"seats": [{"teacher_id": w["t1"].id, "x": 900, "y": 0}]}, headers=w["admin"])
+    r = bare_client.put(url, json={"seats": [{"teacher_id": w["t1"].id, "x": 950, "y": 0}]}, headers=w["admin"])
     assert r.json()["error"]["code"] == "out_of_bounds"
     r = bare_client.put(url, json={"seats": [{"label": "창", "x": 0, "y": 0}]}, headers=w["admin"])
     assert r.status_code == 400

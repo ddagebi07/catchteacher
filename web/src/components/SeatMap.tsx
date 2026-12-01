@@ -72,7 +72,7 @@ export function SeatMap({
     const cellH = box.h / rows;
     const cellW = box.w / cols;
     // 칸 크기에 맞춘 글자 단위(배치도의 --u와 같은 뜻: 1000단위 폭 기준 1단위의 px)
-    const u = Math.min(cellW / 160, cellH / 120);
+    const u = Math.min(cellW / 100, cellH / 60);
     const style = {
       gridTemplateColumns: `repeat(${cols}, 1fr)`,
       gridTemplateRows: `repeat(${rows}, 1fr)`,

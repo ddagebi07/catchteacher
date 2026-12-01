@@ -27,18 +27,18 @@ button.seat.teacher { cursor: pointer; }
 .seat.tone-warning { border-color: var(--warning-fg); }
 .seat.tone-neutral { opacity: 0.75; }
 
-.seat-grid { display: grid; gap: max(4px, calc(var(--u) * 10)); width: 100%; height: 100%; }
+.seat-grid { display: grid; gap: max(4px, calc(var(--u) * 6)); width: 100%; height: 100%; }
 
 /* 배치도·격자 안의 글자는 폭(--u: 1000단위 중 1단위의 px)에 비례해 어느 화면에서나 같은 모양 */
-.seat.fill { border-radius: max(6px, calc(var(--u) * 14)); }
-.seat.fill .seat-name { font-size: max(10px, calc(var(--u) * 26)); }
-.seat.fill.big .seat-name { font-size: max(10px, calc(var(--u) * 30)); }
-.seat.fill .badge { font-size: max(9px, calc(var(--u) * 15)); padding: calc(var(--u) * 3) calc(var(--u) * 9); }
-.seat.fill.big .badge { font-size: max(9px, calc(var(--u) * 17)); }
-.seat.fill .seat-note { font-size: max(9px, calc(var(--u) * 14)); }
-.seat.fill.big .seat-note { font-size: max(9px, calc(var(--u) * 16)); }
+.seat.fill { border-radius: max(5px, calc(var(--u) * 9)); }
+.seat.fill .seat-name { font-size: max(10px, calc(var(--u) * 16)); }
+.seat.fill.big .seat-name { font-size: max(10px, calc(var(--u) * 19)); }
+.seat.fill .badge { font-size: max(9px, calc(var(--u) * 9.5)); padding: calc(var(--u) * 2) calc(var(--u) * 6); }
+.seat.fill.big .badge { font-size: max(9px, calc(var(--u) * 10.5)); }
+.seat.fill .seat-note { font-size: max(9px, calc(var(--u) * 9)); }
+.seat.fill.big .seat-note { font-size: max(9px, calc(var(--u) * 10)); }
 .seat-canvas .seat.fixture { font-size: max(9px, calc(var(--u) * 16)); border-radius: max(6px, calc(var(--u) * 14)); }
-.seat-canvas .seat-slot { padding: calc(var(--u) * 4); }
+.seat-canvas .seat-slot { padding: calc(var(--u) * 2.5); }
 
 /* 상태 메시지: 상자 안에서 한 줄로 줄인다 */
 .seat-note {
