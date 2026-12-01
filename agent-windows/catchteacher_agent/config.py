@@ -1,4 +1,4 @@
-"""설정 파일과 로그 위치: %APPDATA%\\TeacherCall (PLAN 7.3). 토큰은 여기에 두지 않는다(keyring, T2)."""
+"""설정 파일과 로그 위치: %APPDATA%\\TeacherCall (PLAN 7.3). 토큰은 여기에 두지 않는다(credentials.py, Windows 자격 증명 관리자)."""
 
 from __future__ import annotations
 
@@ -18,9 +18,14 @@ def app_dir() -> Path:
     return d
 
 
+DEFAULT_SERVER = "https://callt.gcflarchive.co.kr"
+
+
 @dataclass
 class Settings:
     sound: bool = True
+    server_url: str = DEFAULT_SERVER
+    teacher_name: str = ""  # 등록 결과 표시용(판정에는 쓰지 않음)
     seen_missed_day: str = ""
     seen_missed: list[str] = field(default_factory=list)
 

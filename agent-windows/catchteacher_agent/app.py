@@ -32,9 +32,13 @@ def _rect(r: QRect) -> Rect:
 
 
 class TrayApp:
+    RESTART = 77  # app.exit 코드: 다시 등록 창으로
+
     def __init__(self, app: QApplication, backend) -> None:  # noqa: ANN001
         self.app = app
         self.backend = backend
+        self.exit_notice = ""
+        self.unregistered = False
         self.folder = config.app_dir()
         self.settings = config.load(self.folder)
         self.chime = str(ensure_chime(self.folder))
@@ -46,7 +50,7 @@ class TrayApp:
         if hints is not None:
             hints.colorSchemeChanged.connect(lambda _s: app.setStyleSheet(stylesheet()))
 
-        self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit})
+        self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister})
         self.popup.tab_changed.connect(self._on_tab)
         self.alert = AlertWindow(backend.respond, self.open_popup)
 
@@ -65,6 +69,10 @@ class TrayApp:
         backend.alert.connect(self.on_alert)
         backend.closed.connect(self.on_closed)
         backend.busy.connect(self._busy)
+        if hasattr(backend, "error"):
+            backend.error.connect(self.on_error)
+        if hasattr(backend, "unauthorized"):
+            backend.unauthorized.connect(self.on_unauthorized)
 
         # Windows 신호(T0: 기록만, T4에서 서버로 보낸다)
         self.signal_host = QWidget()  # 잠금 알림을 받을 숨은 창
@@ -98,6 +106,9 @@ class TrayApp:
         self.tray.setToolTip(f"{APP_NAME} · {line}")
         self.menu_status.setText(line)
         self.popup.render(st)
+        if not getattr(self.backend, "is_demo", False):
+            who = f"{self.backend.teacher_name} 선생님" if self.backend.teacher_name else "선생님"
+            self.popup.set_identity(f"등록: {who} · {self.backend.server_url.split('://')[-1]}")
         if self.alert.isVisible() and self.alert.call and self.alert.call.id not in {c.id for c in st.pending}:
             self.alert.hide()
 
@@ -117,7 +128,7 @@ class TrayApp:
         if self._tick_n % IDLE_LOG_S == 0 and idle is not None:
             log.info("유휴 %d초", idle)
         idle_text = f"{idle}초" if idle is not None else "(Windows에서만)"
-        self.popup.set_signal_text(f"PC 신호(시험판은 기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
+        self.popup.set_signal_text(f"PC 신호(아직 서버로 보내지 않고 기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
         if not self.popup.isVisible() and self.calls_tab_viewed:
             self._mark_missed_seen()
 
@@ -213,7 +224,41 @@ class TrayApp:
         win_signals.set_autostart(on, os.path.abspath(sys.argv[0]))
         self.popup.set_settings(self.settings.sound, self._autostart_state())
 
+    def on_error(self, text: str) -> None:
+        self.popup.show_error(text)
+        if not self.popup.isVisible():
+            self.tray.showMessage(APP_NAME, text, QSystemTrayIcon.MessageIcon.Warning, 5000)
+
+    def on_unauthorized(self) -> None:
+        log.info("서버가 이 PC의 등록을 받지 않음(폐기됨)")
+        self.exit_notice = "이 PC의 등록이 해제되었습니다. 다시 등록해 주세요."
+        self._leave(self.RESTART)
+
+    def unregister(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        self.popup.hide()
+        ok = QMessageBox.question(
+            None, APP_NAME,
+            "이 PC의 등록을 해제할까요? 다시 쓰려면 관리자에게 새 등록 코드를 받아야 합니다.",
+        )
+        if ok != QMessageBox.StandardButton.Yes:
+            return
+        log.info("사용자가 등록 해제")
+        self.exit_notice = ""
+        self.unregistered = False
+        self.unregistered = True
+        self._leave(self.RESTART)
+
+    def _leave(self, code: int) -> None:
+        self.popup.hide()
+        self.alert.hide()
+        self.ticker.stop()
+        self.sound_repeat.stop()
+        self.app.removeNativeEventFilter(self.signal_filter)
+        self.tray.hide()
+        self.app.exit(code)
+
     def quit(self) -> None:
         log.info("종료")
-        self.tray.hide()
-        self.app.quit()
+        self._leave(0)

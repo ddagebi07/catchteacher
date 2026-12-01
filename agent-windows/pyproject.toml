@@ -5,6 +5,8 @@ description = "교사 PC 트레이 앱(선생님 호출)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "PySide6-Essentials",
+    "httpx",
+    "keyring",
 ]
 
 [dependency-groups]

@@ -1,4 +1,8 @@
-"""시작점. T0: 시험 모드(서버 연결 없음)."""
+"""시작점. 등록된 토큰이 있으면 서버에 연결하고, 없으면 등록 창을 띄운다.
+
+`--demo`: 서버 없이 시험 모드(T0).
+`--self-test 파일`: 화면 없이 빌드 점검 결과(JSON)를 파일에 쓰고 끝낸다(CI에서 컴파일한 exe 확인용).
+"""
 
 from __future__ import annotations
 
@@ -7,10 +11,26 @@ import sys
 from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
-from catchteacher_agent import APP_ID, APP_NAME, config
+from catchteacher_agent import APP_ID, APP_NAME, config, credentials
+
+
+def self_test(path: str) -> int:
+    """컴파일한 exe에서 자격 증명 저장소(keyring)와 HTTPS 라이브러리가 살아 있는지 확인한다."""
+    import json
+
+    import httpx
+
+    from catchteacher_agent import VERSION
+
+    result = {"version": VERSION, "keyring": credentials.backend_name(), "httpx": httpx.__version__}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False)
+    return 0
 
 
 def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test(sys.argv[sys.argv.index("--self-test") + 1])
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_NAME)
@@ -27,13 +47,49 @@ def main() -> int:
         return 1
 
     from catchteacher_agent.app import TrayApp
-    from catchteacher_agent.demo import DemoBackend
+    from catchteacher_agent.ui.style import stylesheet
 
-    backend = DemoBackend()
-    tray = TrayApp(app, backend)  # noqa: F841 (참조 유지)
-    code = app.exec()
-    log.info("종료 코드 %s", code)
-    return code
+    app.setStyleSheet(stylesheet())
+
+    if "--demo" in sys.argv:
+        from catchteacher_agent.demo import DemoBackend
+
+        tray = TrayApp(app, DemoBackend())  # noqa: F841 (참조 유지)
+        return app.exec()
+
+    from catchteacher_agent.server_backend import ServerBackend
+    from catchteacher_agent.ui.pair_dialog import PairDialog
+
+    notice = ""
+    while True:
+        settings = config.load(folder)
+        token = credentials.get_token(settings.server_url)
+        if not token:
+            dlg = PairDialog(settings.server_url, notice)
+            if dlg.exec() != PairDialog.DialogCode.Accepted or dlg.result_reg is None:
+                log.info("등록 취소")
+                return 0
+            reg = dlg.result_reg
+            credentials.set_token(reg.server_url, reg.token)
+            settings.server_url, settings.teacher_name = reg.server_url, reg.teacher_name
+            config.save(settings, folder)
+            log.info("등록 완료(선생님 PC)")
+            token = reg.token
+
+        backend = ServerBackend(settings.server_url, token, settings.teacher_name)
+        tray = TrayApp(app, backend)
+        backend.start()
+        code = app.exec()
+        backend.stop()
+        if backend.teacher_name and backend.teacher_name != settings.teacher_name:
+            settings.teacher_name = backend.teacher_name
+            config.save(settings, folder)
+        if code != TrayApp.RESTART:
+            return code
+        # 등록 해제 또는 서버가 등록을 받지 않음 → 토큰을 지우고 등록 창으로
+        credentials.delete_token(settings.server_url)
+        notice = tray.exit_notice
+        del tray
 
 
 if __name__ == "__main__":

@@ -7,11 +7,13 @@ on:
     paths:
       - "agent-windows/**"
       - "web/src/theme/tokens.css"
+      - "server/**"
       - ".github/workflows/agent-windows.yml"
   pull_request:
     paths:
       - "agent-windows/**"
       - "web/src/theme/tokens.css"
+      - "server/**"
       - ".github/workflows/agent-windows.yml"
   workflow_dispatch:
 
@@ -32,6 +34,13 @@ jobs:
       - run: uv run pytest
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: 실제 서버와 연결 시험(등록 → 실시간 상태 → 호출 → 응답 → 폐기)
+        run: |
+          (cd ../server && uv sync)
+          uv run pytest tests/test_server_e2e.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CATCHTEACHER_E2E: "1"
 
   build-windows:
     runs-on: windows-2022
@@ -47,6 +56,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
       - run: ./build.ps1
+      - name: 컴파일한 exe 점검(자격 증명 저장소가 Windows 자격 증명 관리자인지)
+        run: |
+          $out = "$env:RUNNER_TEMP\selftest.json"
+          Start-Process -FilePath build/CatchTeacher.exe -ArgumentList "--self-test", $out -Wait
+          Get-Content $out
+          if (-not (Select-String -Path $out -Pattern "WinVaultKeyring" -Quiet)) { throw "keyring 백엔드가 Windows 자격 증명 관리자가 아님" }
       - name: SHA-256
         run: (Get-FileHash build/CatchTeacher.exe -Algorithm SHA256).Hash | Tee-Object build/CatchTeacher.exe.sha256
       - uses: actions/upload-artifact@v4

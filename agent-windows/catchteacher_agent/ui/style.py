@@ -44,6 +44,8 @@ QLineEdit {{ background: {c['surface-raised']}; border: 1px solid {c['border']};
 #callCard {{ background: {c['surface-raised']}; border-radius: {px['radius-input']}px; }}
 #callCard[kind="alert"] {{ background: {c['surface']}; }}
 #bigNum {{ color: {c['text-strong']}; font-size: {px['text-xl']}px; font-weight: 700; }}
+#error {{ background: {c['danger-tint']}; color: {c['danger']}; border-radius: {px['radius-input'] // 2}px; padding: 6px 8px; }}
+#codeInput {{ font-size: {px['text-xl']}px; font-weight: 700; letter-spacing: 2px; }}
 #missRow {{ border-bottom: 1px solid {c['border']}; }}
 QCheckBox {{ spacing: 8px; }}
 QScrollArea, #page {{ background: transparent; border: none; }}

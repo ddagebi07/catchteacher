@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -85,6 +85,15 @@ class Popup(QWidget):
             th.addWidget(b, 1)
         self.tab_group.idClicked.connect(self.show_tab)
         v.addWidget(tabs)
+
+        self.error_label = label("")
+        self.error_label.setObjectName("error")
+        self.error_label.setWordWrap(True)
+        self.error_label.hide()
+        v.addWidget(self.error_label)
+        self._error_timer = QTimer(self)
+        self._error_timer.setSingleShot(True)
+        self._error_timer.timeout.connect(self.error_label.hide)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._status_page())
@@ -169,6 +178,13 @@ class Popup(QWidget):
             b.setToolTip("서버 연결 단계(T2)에서 켜집니다")
             row.addWidget(b, 1)
         v.addLayout(row)
+        if not getattr(self.backend, "is_demo", False):
+            who = QHBoxLayout()
+            self.identity_label = label("", muted=True)
+            self.identity_label.setWordWrap(True)
+            who.addWidget(self.identity_label, 1)
+            who.addWidget(button("등록 해제", None, self.actions["unregister"]))
+            v.addLayout(who)
         self.signal_label = label("", muted=True)
         self.signal_label.setWordWrap(True)
         v.addWidget(self.signal_label)
@@ -199,6 +215,15 @@ class Popup(QWidget):
             b.setEnabled(not busy)
         for c in self.cards:
             c.set_busy(busy)
+
+    def show_error(self, text: str) -> None:
+        self.error_label.setText(text)
+        self.error_label.show()
+        self._error_timer.start(6000)
+
+    def set_identity(self, text: str) -> None:
+        if hasattr(self, "identity_label"):
+            self.identity_label.setText(text)
 
     def set_signal_text(self, text: str) -> None:
         self.signal_label.setText(text)

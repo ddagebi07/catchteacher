@@ -122,3 +122,54 @@ def status_line(st: ViewState) -> str:
 def mask_student(student_id: str) -> str:
     """로그용(PLAN 4.5): 앞 두 자리만."""
     return student_id[:2] + "***" if student_id else ""
+
+
+# ── 서버 JSON → 화면 상태(T2) ──────────────────────
+RESPONDED_STATUSES = frozenset({"ACCEPTED_NOW", "ACCEPTED_LATER", "DECLINED"})
+
+
+def _dt(s: str) -> datetime:
+    return datetime.fromisoformat(s)
+
+
+def call_from_dict(d: dict) -> CallItem:
+    return CallItem(
+        id=d["id"],
+        student_id=d.get("student_id") or "",
+        category=d.get("category", "etc"),
+        status=d["status"],
+        created_at=_dt(d["created_at"]),
+        expires_at=_dt(d["expires_at"]),
+        auth_method=d.get("auth_method", "manual"),
+        responded=d["status"] in RESPONDED_STATUSES,
+    )
+
+
+def apply_teacher(st: ViewState, d: dict) -> ViewState:
+    """snapshot의 teacher, presence.changed, PUT 응답(PresenceOut) 모두 받는다."""
+    from dataclasses import replace
+
+    return replace(
+        st,
+        status=d["status"],
+        call_mode=d["call_mode"],
+        callable=bool(d["callable"]),
+        note=d.get("note") or "",
+    )
+
+
+def apply_call(st: ViewState, d: dict) -> ViewState:
+    """call.created / call.closed / 응답 결과: 같은 id면 바꾸고 없으면 더한다."""
+    from dataclasses import replace
+
+    c = call_from_dict(d)
+    calls = [x for x in st.calls if x.id != c.id]
+    return replace(st, calls=tuple(sorted([*calls, c], key=lambda x: x.created_at)))
+
+
+def from_snapshot(st: ViewState, snap: dict) -> ViewState:
+    from dataclasses import replace
+
+    t = snap.get("teacher")
+    base = replace(st, connected=True, calls=tuple(call_from_dict(c) for c in snap.get("calls", [])))
+    return apply_teacher(base, t) if t else base
