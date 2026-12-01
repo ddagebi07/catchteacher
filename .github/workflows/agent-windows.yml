@@ -1,0 +1,73 @@
+# 교사 PC 트레이 앱: Windows에서 테스트하고 Nuitka로 exe를 만든다.
+# 결과 exe는 이 실행의 Artifacts(CatchTeacher-exe)에서 내려받는다. 서명 없음.
+name: agent-windows
+
+on:
+  push:
+    paths:
+      - "agent-windows/**"
+      - "web/src/theme/tokens.css"
+      - "server/**"
+      - ".github/workflows/agent-windows.yml"
+  pull_request:
+    paths:
+      - "agent-windows/**"
+      - "web/src/theme/tokens.css"
+      - "server/**"
+      - ".github/workflows/agent-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: agent-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+      - run: uv sync --group dev
+      - run: uv run pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: 실제 서버와 연결 시험(등록 → 실시간 상태 → 호출 → 응답 → 폐기)
+        run: |
+          (cd ../server && uv sync)
+          uv run pytest tests/test_server_e2e.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CATCHTEACHER_E2E: "1"
+
+  build-windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: agent-windows
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --group dev --group build
+      - run: uv run pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: ./build.ps1
+      - name: 컴파일한 exe 점검(자격 증명 저장소가 Windows 자격 증명 관리자인지)
+        run: |
+          $out = "$env:RUNNER_TEMP\selftest.json"
+          Start-Process -FilePath build/CatchTeacher.exe -ArgumentList "--self-test", $out -Wait
+          Get-Content $out
+          if (-not (Select-String -Path $out -Pattern "WinVaultKeyring" -Quiet)) { throw "keyring 백엔드가 Windows 자격 증명 관리자가 아님" }
+      - name: SHA-256
+        run: (Get-FileHash build/CatchTeacher.exe -Algorithm SHA256).Hash | Tee-Object build/CatchTeacher.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatchTeacher-exe
+          path: |
+            agent-windows/build/CatchTeacher.exe
+            agent-windows/build/CatchTeacher.exe.sha256
+          retention-days: 30

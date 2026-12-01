@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.db import get_session, session_scope
 from app.models import Call, Device, Office, Seat, Teacher
 from app.services import calls as call_service
+from app.services.escalation import LEVEL_MONITOR
 from app.services import presence as presence_service
 from app.services import waitlist as waitlist_service
 from app.services.events import CLOSE, Subscriber, broker
@@ -58,7 +59,12 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         snap["office"] = {"id": office.id, "name": office.name} if office else None
         snap["tts_engine"] = get_settings().TTS_ENGINE
         snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) for t in mine]
-        snap["calls"] = [call_service.to_dict(c, by_id[c.teacher_id]) for c in pending if c.teacher_id in ids]
+        # 교무실 화면은 화면 단계(PC·휴대폰에 응답이 없을 때)에 온 호출만 보인다(PLAN 3.3).
+        snap["calls"] = [
+            call_service.to_dict(c, by_id[c.teacher_id])
+            for c in pending
+            if c.teacher_id in ids and c.level >= LEVEL_MONITOR
+        ]
         snap["layouts"] = _layouts(db, [dev.office_id]) if dev.office_id else {}
         return snap
 

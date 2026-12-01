@@ -108,7 +108,11 @@ export function AdminDevicesPage() {
               <div className="muted">{issued.for_name} · {issuedTarget.where}</div>
               <div className="pair-code">{issued.code}</div>
               <ol className="pair-steps">
-                <li>{issuedTarget.where}에서 <b>{location.origin}{issuedTarget.page}</b> 을 엽니다.</li>
+                {issued.target === "teacher" ? (
+                  <li>선생님 PC의 <b>선생님 호출</b> 프로그램 등록 창에 넣거나, 휴대폰에서 <b>{location.origin}/teacher</b> 를 열어 넣습니다. 코드 하나로 기기 하나만 등록돼요.</li>
+                ) : (
+                  <li>{issuedTarget.where}에서 <b>{location.origin}{issuedTarget.page}</b> 을 엽니다.</li>
+                )}
                 <li>이 코드를 넣고 등록을 누릅니다.</li>
               </ol>
               <div className="muted">한 번만 쓸 수 있고 {fmt(issued.expires_at)}에 만료돼요. 이 화면을 떠나면 다시 볼 수 없어요.</div>

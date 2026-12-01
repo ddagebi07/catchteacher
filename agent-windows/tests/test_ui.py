@@ -1,0 +1,63 @@
+"""팝업·알림 창을 화면 없이(offscreen) 띄워 동작을 확인한다. 실제 Windows 결과가 아니다."""
+
+from PySide6.QtCore import QTimer
+from PySide6.QtTest import QTest
+
+from catchteacher_agent.demo import RESPONSE_DELAY_MS, DemoBackend
+from catchteacher_agent.ui.popup import Popup, selected_mode
+from catchteacher_agent.state import ViewState
+
+
+def make(qapp):
+    b = DemoBackend()
+    p = Popup(b, {"sound": lambda on: None, "autostart": lambda on: None, "quit": lambda: None, "unregister": lambda: None})
+    b.changed.connect(p.render)
+    b.busy.connect(p.set_busy)
+    p.render(b.state)
+    return b, p
+
+
+def test_three_tabs_switch(qapp):
+    _, p = make(qapp)
+    assert [b.text() for b in p.tab_buttons] == ["상태", "호출", "설정"]
+    for i in (1, 2, 0):
+        p.tab_buttons[i].click()
+        assert p.stack.currentIndex() == i
+
+
+def test_mode_change_waits_for_backend(qapp):
+    b, p = make(qapp)
+    assert p.mode_buttons["present"].isChecked()
+    p.mode_buttons["dnd"].click()
+    # 응답 전: 아직 재실이 눌린 상태, 버튼 잠김(PLAN 3.1.1)
+    assert p.mode_buttons["present"].isChecked() and not p.mode_buttons["dnd"].isChecked()
+    assert not p.mode_buttons["away"].isEnabled()
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert p.mode_buttons["dnd"].isChecked() and not p.mode_buttons["present"].isChecked()
+    assert b.state.call_mode == "DND"
+
+
+def test_dnd_closes_pending_calls(qapp):
+    b, p = make(qapp)
+    closed = []
+    b.closed.connect(closed.append)
+    b.create_test_call()
+    assert len(b.state.pending) == 1
+    b.set_mode("dnd")
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert b.state.pending == [] and len(closed) == 1
+    assert b.state.missed[0].status == "UNAVAILABLE"
+
+
+def test_respond_removes_card(qapp):
+    b, p = make(qapp)
+    b.create_test_call()
+    assert len(p.cards) == 1 and p.tab_buttons[1].text() == "호출 1"
+    p.cards[0].buttons[0].click()
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert p.cards == [] and b.state.missed == []
+
+
+def test_selected_mode():
+    assert selected_mode(ViewState(True, "IN_CLASS")) is None
+    assert selected_mode(ViewState(True, "AWAY", "DND")) == "away"
