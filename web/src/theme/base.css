@@ -89,3 +89,9 @@ button { font: inherit; cursor: pointer; }
   width: 38px; height: 38px; border-radius: var(--radius-pill); background: var(--primary-tint); color: var(--primary-text);
   display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none;
 }
+
+/* 새 버전 안내(관리 화면) */
+.update-banner {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 100;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
+}
