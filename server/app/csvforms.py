@@ -4,6 +4,7 @@
     선생님.csv     선생님,교무실
     교시표.csv     요일,교시,시작,끝          예) 월~금,1,09:00,09:50 / 월~금,점심,12:50,13:40
     시간표.csv     선생님,월,화,수,목,금      예) 홍길동,1 3,2,,5 6,   ← 칸에는 수업하는 교시 번호
+                                             예) 홍길동,1(1-1) 3(2-5),…  ← 괄호 안은 수업하는 곳(선택)
     학사일정.csv   날짜,운영                 예) 2027-05-05,휴일 / 2027-05-08,월요일 시간표
 
 - 교시 칸이 숫자면 수업, "점심"은 점심, "방과 후"는 방과 후, 그 밖의 글(조회, 쉬는 시간 등)은 쉬는 시간이다.
@@ -90,13 +91,26 @@ def class_number(label: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def class_numbers(cell: str) -> list[int] | None:
-    """시간표 칸: '1 3', '1,3', '1교시, 3교시' → [1, 3]. 빈 칸은 []. 숫자가 아닌 글이 있으면 None."""
-    s = cell.replace("교시", " ")
-    parts = [p for p in re.split(r"[\s,·/]+", s) if p]
-    if not all(p.isdigit() for p in parts):
-        return None
-    return [int(p) for p in parts]
+_SLOT = re.compile(r"\s*(\d{1,2})\s*(?:교시)?\s*(?:\(\s*([^()]*?)\s*\))?\s*[,·/]?")
+
+
+def class_slots(cell: str) -> list[tuple[int, str]] | None:
+    """시간표 칸: '1 3', '1,3', '1교시, 3교시', '1(1-1) 3(2-5)' → [(1, '1-1'), (3, '2-5')]. 장소가 없으면 ''.
+    빈 칸은 []. 형식에 맞지 않는 글이 있으면 None."""
+    out: list[tuple[int, str]] = []
+    pos = 0
+    s = cell.strip()
+    while pos < len(s):
+        m = _SLOT.match(s, pos)
+        if not m or m.end() == pos:
+            return None
+        out.append((int(m.group(1)), " ".join((m.group(2) or "").split())))
+        pos = m.end()
+    return out
+
+
+def slot_text(n: int, place: str | None) -> str:
+    return f"{n}({place})" if place else str(n)
 
 
 def _reader(text: str) -> tuple[list[str], list[tuple[int, list[str]]]]:
@@ -214,17 +228,21 @@ def _timetable(header: list[str], rows: list[tuple[int, list[str]]]) -> list[tup
             errors.append(f"{ln}행: 선생님 이름이 비었습니다")
             continue
         for d, cell in zip(days, rec[1:len(header)], strict=True):
-            nums = class_numbers(cell)
-            if nums is None:
-                errors.append(f"{ln}행 {day_name(d)}: 교시 번호만 적습니다(예: 1 3 5). 지금: {cell.strip()}")
+            slots = class_slots(cell)
+            if slots is None:
+                errors.append(f"{ln}행 {day_name(d)}: 교시 번호를 적습니다(예: 1 3 5, 장소까지 1(1-1) 3(2-5)). 지금: {cell.strip()}")
                 continue
+            nums = [n for n, _ in slots]
             if len(set(nums)) != len(nums):
                 errors.append(f"{ln}행 {day_name(d)}: 같은 교시가 두 번 있습니다")
                 continue
-            for n in nums:
-                out.append((ln, {"teacher": name, "weekday": str(d), "class_no": str(n)}))
+            for n, place in slots:
+                if len(place) > 50:
+                    errors.append(f"{ln}행 {day_name(d)}: 장소는 50자까지입니다")
+                    continue
+                out.append((ln, {"teacher": name, "weekday": str(d), "class_no": str(n), "place": place}))
         if not any(r[1]["teacher"] == name for r in out):
-            out.append((ln, {"teacher": name, "weekday": "", "class_no": ""}))  # 수업 없는 선생님(이름만 확인)
+            out.append((ln, {"teacher": name, "weekday": "", "class_no": "", "place": ""}))  # 수업 없는 선생님(이름만 확인)
     if errors:
         raise FormError(errors)
     return out

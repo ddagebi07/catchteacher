@@ -13,6 +13,7 @@
 - 칸의 마지막 줄을 교사 이름, 나머지를 과목으로 본다. 줄이 하나뿐이면(창체 등) 교사가 없는 칸이다.
 - 교사 없는 칸은 homeroom_for_blank이면 그 학급 담임(표 위 "1-1 이름"의 이름)의 수업으로 본다.
 - 같은 교사가 같은 시각에 여러 학급에 있으면(합반) 한 번만 센다.
+- 칸마다 수업하는 곳으로 학급 이름을 함께 적는다(예: 1(1-1) 3(2-5), 합반은 1(1-1, 1-2)). 화면에 '1-1 수업 중'으로 보인다.
 - 결과는 csvforms의 시간표 양식(선생님,월,화,수,목,금) 문자열이다. 실제 명단과 맞는지는 기존 CSV 미리 보기가 확인한다.
 - 원본 파일은 저장하지 않는다.
 """
@@ -25,7 +26,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from app.csvforms import DAYS, FormError, write
+from app.csvforms import DAYS, FormError, slot_text, write
 
 HP = "{http://www.hancom.co.kr/hwpml/2011/paragraph}"
 MAX_ZIP_BYTES = 20_000_000
@@ -41,6 +42,11 @@ class HwpxTimetable:
     lessons: int = 0
     blank_cells: int = 0
     warnings: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)  # 파일에 나온 선생님 이름(가나다순)
+
+
+def _class_key(c: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", c)) or (999,)
 
 
 def _cell_lines(tc: ET.Element) -> list[str]:
@@ -81,8 +87,8 @@ def convert(data: bytes, homeroom_for_blank: bool = True) -> HwpxTimetable:
     if len(data) > MAX_ZIP_BYTES:
         raise FormError(["파일이 너무 큽니다(20MB까지)"])
     out = HwpxTimetable(csv="")
-    # (교사, 요일) → 교시 번호 집합
-    slots: dict[str, dict[int, set[int]]] = {}
+    # 교사 → 요일 → 교시 번호 → 학급들
+    slots: dict[str, dict[int, dict[int, set[str]]]] = {}
     used_days: set[int] = set()
     for xml in _sections(data):
         try:
@@ -96,8 +102,10 @@ def convert(data: bytes, homeroom_for_blank: bool = True) -> HwpxTimetable:
     days = sorted(used_days | {1, 2, 3, 4, 5})
     rows: list[list[object]] = [["선생님", *[DAYS[d - 1] for d in days]]]
     for name in sorted(slots):
-        rows.append([name, *[" ".join(str(n) for n in sorted(slots[name].get(d, ()))) for d in days]])
+        rows.append([name, *[" ".join(slot_text(n, ", ".join(sorted(places, key=_class_key)))
+                                      for n, places in sorted(slots[name].get(d, {}).items())) for d in days]])
     out.csv = write(rows)
+    out.names = sorted(slots)
     out.teachers = len(slots)
     out.lessons = sum(len(v) for s in slots.values() for v in s.values())
     return out
@@ -106,7 +114,7 @@ def convert(data: bytes, homeroom_for_blank: bool = True) -> HwpxTimetable:
 def _read_table(
     cells: dict[tuple[int, int], list[str]],
     out: HwpxTimetable,
-    slots: dict[str, dict[int, set[int]]],
+    slots: dict[str, dict[int, dict[int, set[str]]]],
     used_days: set[int],
     homeroom_for_blank: bool,
 ) -> None:
@@ -144,7 +152,9 @@ def _read_table(
             if not homeroom_for_blank or not homeroom:
                 continue
             teacher = homeroom
-        slots.setdefault(teacher, {}).setdefault(d, set()).add(n)
+        places = slots.setdefault(teacher, {}).setdefault(d, {}).setdefault(n, set())
+        if cls:
+            places.add(cls)
         used_days.add(d)
     if found_period:
         out.classes.append(label)
