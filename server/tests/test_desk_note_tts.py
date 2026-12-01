@@ -176,9 +176,9 @@ def test_tts_off(world, bare_client, settings):
     assert _tick(settings) == 0
 
 
-def test_tts_default_is_once_after_one_minute(world, bare_client, settings):
-    # 사용자 지정: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번 읽는다.
-    assert (settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT) == ("unanswered", 60, 1)
+def test_tts_unanswered_once_after_one_minute(world, bare_client, settings):
+    # 선택 설정(unanswered): 화면 단계에 온 뒤 1분간 응답이 없으면 한 번 읽는다. 기본은 immediate(화면에 뜨는 순간).
+    settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT = "unanswered", 60, 1
     w = world
     present(bare_client, w["teacher1"])
     call(bare_client, w)
