@@ -57,11 +57,18 @@ def install_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation(_req: Request, _exc: RequestValidationError) -> JSONResponse:
-        # 입력값을 응답·로그에 되돌려 보내지 않는다(QR 원문, 코드 등이 섞일 수 있음).
-        return JSONResponse(
-            _body("invalid_request", "요청 형식이 올바르지 않습니다."), status_code=400
-        )
+    async def _validation(_req: Request, exc: RequestValidationError) -> JSONResponse:
+        # 입력값은 응답·로그에 되돌려 보내지 않는다(QR 원문, 코드 등이 섞일 수 있음). 잘못된 항목의 위치(이름)만 알려 준다.
+        fields: list[str] = []
+        for e in exc.errors():
+            loc = ".".join(str(x) for x in e.get("loc", ()) if x not in ("body", "query", "path", "header", "cookie"))
+            if loc and loc not in fields:
+                fields.append(loc)
+        shown = fields[:5]
+        msg = "요청 형식이 올바르지 않습니다."
+        if shown:
+            msg += f" (잘못된 항목: {', '.join(shown)}{' 외' if len(fields) > 5 else ''})"
+        return JSONResponse(_body("invalid_request", msg, details=fields[:20]), status_code=400)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_req: Request, exc: StarletteHTTPException) -> JSONResponse:

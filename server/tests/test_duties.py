@@ -33,3 +33,20 @@ def test_validation_and_admin_only(world, bare_client):
     # 빈 목록으로 저장하면 모두 지워진다
     bare_client.put("/api/admin/duties", json={"duties": [{"category": "a", "name": "b"}]}, headers=h)
     assert bare_client.put("/api/admin/duties", json={"duties": []}, headers=h).json() == {"duties": []}
+
+
+def test_saving_back_the_loaded_list_works_and_validation_names_the_field(world, bare_client):
+    """불러온 업무(id 포함)를 그대로 고쳐 저장해도 된다. 형식 오류는 어느 항목인지 알려 준다(2026-12-01 사용자 보고)."""
+    h = world["admin"]
+    t = world["t1"].id
+    r = bare_client.put("/api/admin/duties", json={"duties": [{"category": "국제", "name": "ILN", "teacher_ids": [t]}]}, headers=h)
+    assert r.status_code == 200
+    loaded = bare_client.get("/api/admin/duties", headers=h).json()["duties"]
+    assert "id" in loaded[0]
+    loaded[0]["name"] = "ILN 운영"
+    r = bare_client.put("/api/admin/duties", json={"duties": loaded}, headers=h)
+    assert r.status_code == 200 and r.json()["duties"][0]["name"] == "ILN 운영"
+    bad = bare_client.put("/api/admin/duties", json={"duties": [{"category": "국제", "name": "x", "teacher_ids": ["a"], "zzz": 1}]}, headers=h)
+    e = bad.json()["error"]
+    assert bad.status_code == 400 and e["code"] == "invalid_request"
+    assert "duties.0.teacher_ids.0" in e["message"] and "duties.0.zzz" in e["message"]

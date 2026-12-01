@@ -23,6 +23,8 @@ ADMIN = require_admin()
 
 
 class DutyIn(Strict):
+    # 목록을 불러올 때 받은 id를 그대로 돌려보내는 화면이 있어도 받는다(저장은 전체 바꾸기라 id는 쓰지 않는다).
+    id: int | None = None
     category: str = Field(min_length=1, max_length=50)
     name: str = Field(min_length=1, max_length=100)
     teacher_ids: list[int] = Field(default_factory=list, max_length=20)
