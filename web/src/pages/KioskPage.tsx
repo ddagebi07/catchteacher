@@ -12,10 +12,14 @@ const RESULT_SHOW_MS = 5_000;
 // '선생님께 알렸어요' 창은 이만큼 뒤 저절로 닫힌다(사용자 지시 2026-12-01). 호출은 그대로 기다리고,
 // 선생님이 응답하면 처음 화면에서 결과 창을 다시 띄운다.
 const WAITING_SHOW_MS = 15_000;
+// 쉬는 시간에 직전 교시 수업이 있었던 선생님을 호출할 때 한 번 더 띄우는 안내(사용자 문구 그대로)
+const AFTER_CLASS_NOTICE = "이전 교시에 수업에 들어가셨던 선생님입니다. 아직 돌아오시지 않으셨을 수 있으니 참고해 주세요.";
 
 type Step =
   | { k: "home" }
   | { k: "unavailable"; t: TeacherStatus }
+  // 쉬는 시간 직전 교시 수업 안내(사용자 지시 2026-12-01): 재실이지만 아직 안 돌아오셨을 수 있어 호출 전에 한 번 더 알린다
+  | { k: "afterClass"; t: TeacherStatus }
   | { k: "category"; t: TeacherStatus }
   | { k: "id"; t: TeacherStatus; category: CallCategory }
   // sid: 방금 입력한 학번. 이 창에서 취소할 때 다시 보낸다(화면 상태로만 두고 저장하지 않는다)
@@ -101,7 +105,7 @@ export function KioskPage() {
 
   const pick = (t: TeacherStatus) => {
     const f = fresh(t);
-    setStep(f.callable ? { k: "category", t: f } : { k: "unavailable", t: f });
+    setStep(!f.callable ? { k: "unavailable", t: f } : f.after_class ? { k: "afterClass", t: f } : { k: "category", t: f });
   };
 
   const home = snap.home_office_id ?? current;
@@ -255,6 +259,20 @@ function KioskSheet({
         <div className="row kiosk-actions">
           <button className="btn" onClick={home}>처음으로</button>
           <button className="btn primary" onClick={() => setStep({ k: "queue", t })}>미리 줄서기</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step.k === "afterClass") {
+    if (!t.callable) return <KioskSheet step={{ k: "unavailable", t }} setStep={setStep} fresh={fresh} />;
+    return (
+      <div className="stack">
+        {header}
+        <div className="kiosk-big long tone-warning" role="alert">{AFTER_CLASS_NOTICE}</div>
+        <div className="row kiosk-actions">
+          <button className="btn" onClick={home}>취소</button>
+          <button className="btn primary" onClick={() => setStep({ k: "category", t })}>호출하기</button>
         </div>
       </div>
     );

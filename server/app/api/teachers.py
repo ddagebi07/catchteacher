@@ -65,7 +65,7 @@ def office_teachers(
         .order_by(Teacher.name)
     ).all()
     # 재실 판정(M2)이 아직 없으면 presence 행이 없다. 그때는 부재·Free로 보여 준다.
-    places = presence_service.current_places(db, get_settings())
+    lv = presence_service.live(db, get_settings())
     return [
         TeacherStatusOut(
             id=t.id,
@@ -75,7 +75,8 @@ def office_teachers(
             callable=callable_now(p, t),
             note=(p.note or "") if p else "",
             note_until=p.note_until if p else None,
-            class_place=places.get(t.id) if p and p.status == "IN_CLASS" else None,
+            class_place=lv.places.get(t.id) if p and p.status == "IN_CLASS" else None,
+            after_class=bool(p) and presence_service.shows_after_class(p.status, p.source, t.id in lv.after_class),
         )
         for t, p in rows
     ]
