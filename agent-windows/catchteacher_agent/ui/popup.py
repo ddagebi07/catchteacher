@@ -176,7 +176,7 @@ class Popup(QWidget):
         self.sound_box = QCheckBox("호출 알림음")
         self.sound_box.toggled.connect(lambda on: self.actions["sound"](on))
         v.addWidget(self.sound_box)
-        self.autostart_box = QCheckBox("Windows 시작 시 자동 실행")
+        self.autostart_box = QCheckBox("컴퓨터를 켜면 자동으로 시작")
         self.autostart_box.toggled.connect(lambda on: self.actions["autostart"](on))
         v.addWidget(self.autostart_box)
         self.update_box = QCheckBox("새 버전이 나오면 알아서 업데이트")

@@ -206,3 +206,30 @@ def test_settings_has_guide_button(qapp):
 
     b, p = make(qapp)
     assert any(x.text() == "사용 안내 보기" for x in p.findChildren(QPushButton))
+
+
+def test_ensure_autostart_registers_when_on_and_skips_when_off(qapp, monkeypatch, tmp_path):
+    from catchteacher_agent import app as app_mod, win_signals
+
+    calls = []
+    monkeypatch.setattr(win_signals, "autostart_supported", lambda: True)
+    monkeypatch.setattr(win_signals, "set_autostart", lambda on, exe: calls.append((on, exe)))
+    monkeypatch.setattr(app_mod.config, "app_dir", lambda: tmp_path)
+    t = app_mod.TrayApp(qapp, DemoBackend())
+    try:
+        calls.clear()
+        t.settings.autostart = True
+        t.ensure_autostart()
+        assert len(calls) == 1 and calls[0][0] is True
+        calls.clear()
+        t.set_autostart(False)  # 사용자가 끄면 기록하고, 다음부터 다시 켜지 않는다
+        assert calls[-1][0] is False and t.settings.autostart is False
+        calls.clear()
+        t.ensure_autostart()
+        assert calls == []
+    finally:
+        t.tray.hide()
+        t.ticker.stop()
+        t.popup.deleteLater()
+        t.alert.deleteLater()
+        t.notice.deleteLater()

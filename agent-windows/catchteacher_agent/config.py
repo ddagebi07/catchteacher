@@ -28,6 +28,7 @@ class Settings:
     auto_update: bool = True  # 서버에서 새 버전을 받아 설치(docs/TOOLBAR_PLAN.md 5장)
     server_url: str = DEFAULT_SERVER
     teacher_name: str = ""  # 등록 결과 표시용(판정에는 쓰지 않음)
+    autostart: bool = True  # Windows에 로그인하면 함께 시작(기본 켬, 설정 탭에서 끌 수 있음)
     guide_seen: bool = False  # 처음 켰을 때 사용 안내를 보여 줬는지
     seen_missed_day: str = ""
     seen_missed: list[str] = field(default_factory=list)

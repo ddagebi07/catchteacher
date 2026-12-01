@@ -106,6 +106,7 @@ class TrayApp:
             self.updater = UpdateManager(backend.server_url, self.folder, self.settings.auto_update)
             self.updater.status.connect(self.popup.set_update_text)
 
+        self.ensure_autostart()
         self.popup.set_settings(self.settings.sound, self._autostart_state())
         self._show_update_settings()
         self.render(backend.state)
@@ -279,9 +280,27 @@ class TrayApp:
     def _autostart_state(self) -> bool | None:
         return win_signals.autostart_enabled() if win_signals.autostart_supported() else None
 
+    def _exe_for_autostart(self) -> str:
+        # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다. 자동 업데이트는 같은 경로의 파일을 바꾸므로 경로가 그대로다.
+        return os.path.abspath(sys.argv[0])
+
+    def ensure_autostart(self) -> None:
+        """켤 때마다 확인한다: 사용자가 끄지 않았다면(기본 켬) 시작 등록을 현재 exe 경로로 맞춘다.
+        처음 설치했을 때 켜지고, exe를 옮기거나 레지스트리가 지워졌을 때도 다시 고쳐진다."""
+        if not win_signals.autostart_supported() or not self.settings.autostart:
+            return
+        try:
+            win_signals.set_autostart(True, self._exe_for_autostart())
+        except OSError as e:
+            log.warning("자동 시작 등록 실패: %s", e)
+
     def set_autostart(self, on: bool) -> None:
-        # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다.
-        win_signals.set_autostart(on, os.path.abspath(sys.argv[0]))
+        self.settings.autostart = on
+        config.save(self.settings, self.folder)
+        try:
+            win_signals.set_autostart(on, self._exe_for_autostart())
+        except OSError as e:
+            log.warning("자동 시작 변경 실패: %s", e)
         self.popup.set_settings(self.settings.sound, self._autostart_state())
 
     def _show_update_settings(self) -> None:
