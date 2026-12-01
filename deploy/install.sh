@@ -138,6 +138,9 @@ install -m 644 "$SRC/deploy/teachercall-backup.timer" /etc/systemd/system/teache
 install -m 644 "$SRC/deploy/teachercall-update.service" /etc/systemd/system/teachercall-update.service
 install -m 644 "$SRC/deploy/teachercall-update.timer" /etc/systemd/system/teachercall-update.timer
 install -m 755 "$SRC/deploy/auto-update.sh" /usr/local/sbin/teachercall-update
+install -m 644 "$SRC/deploy/teachercall-agent.service" /etc/systemd/system/teachercall-agent.service
+install -m 644 "$SRC/deploy/teachercall-agent.timer" /etc/systemd/system/teachercall-agent.timer
+install -m 755 "$SRC/deploy/fetch-agent.sh" /usr/local/sbin/teachercall-fetch-agent
 install -m 755 "$SRC/deploy/teachercall-cli" /usr/local/bin/teachercall
 sed "s|__DOMAIN__|$DOMAIN|" "$SRC/deploy/Caddyfile" > /etc/caddy/Caddyfile.new
 caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 2>&1 \
@@ -145,9 +148,9 @@ caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 
 mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 
 systemctl daemon-reload
-systemctl enable --quiet teachercall teachercall-backup.timer teachercall-update.timer caddy
+systemctl enable --quiet teachercall teachercall-backup.timer teachercall-update.timer teachercall-agent.timer caddy
 systemctl restart teachercall
-systemctl start teachercall-backup.timer teachercall-update.timer
+systemctl start teachercall-backup.timer teachercall-update.timer teachercall-agent.timer
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 say "9/9 확인"

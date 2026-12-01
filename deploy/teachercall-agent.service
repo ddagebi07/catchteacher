@@ -1,0 +1,12 @@
+# 교사 PC 프로그램 최신판 받기. teachercall-agent.timer가 실행한다. 지금 바로: sudo systemctl start teachercall-agent
+[Unit]
+Description=Fetch the latest teacher PC agent from GitHub Releases
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/teachercall/env
+ExecStart=/usr/local/sbin/teachercall-fetch-agent
+TimeoutStartSec=15min
+Nice=10

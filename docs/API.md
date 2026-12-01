@@ -63,6 +63,7 @@ flowchart LR
 | 경로 | 허용 기기 | 상태 |
 | --- | --- | --- |
 | `GET /api/healthz` | 누구나 | ✅ |
+| `GET /api/agent/latest`, `GET /api/agent/download` | 누구나 | ✅ 교사 PC 프로그램 최신판 `{build, version, sha256, size, url}`과 exe. 서버가 받아 둔 것이 없거나 받는 도중이면 404 `agent_unavailable` |
 | `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
 | `POST /api/students/unregister` | student | ✅ |
 | `POST /api/devices/pair` | 미인증 | ✅ |

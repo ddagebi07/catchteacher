@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch the latest teacher PC agent every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:5/10
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
