@@ -170,6 +170,16 @@ class Popup(QWidget):
         self.autostart_box = QCheckBox("Windows 시작 시 자동 실행")
         self.autostart_box.toggled.connect(lambda on: self.actions["autostart"](on))
         v.addWidget(self.autostart_box)
+        self.update_box = QCheckBox("새 버전 자동 업데이트")
+        self.update_box.toggled.connect(lambda on: self.actions["auto_update"](on))
+        v.addWidget(self.update_box)
+        upd = QHBoxLayout()
+        self.update_label = label("", muted=True)
+        self.update_label.setWordWrap(True)
+        upd.addWidget(self.update_label, 1)
+        self.update_btn = button("지금 확인", None, self.actions["update_now"])
+        upd.addWidget(self.update_btn)
+        v.addLayout(upd)
         row = QHBoxLayout()
         sched = button("시간표 설정 열기")
         phone = button("휴대폰 등록")
@@ -224,6 +234,18 @@ class Popup(QWidget):
     def set_identity(self, text: str) -> None:
         if hasattr(self, "identity_label"):
             self.identity_label.setText(text)
+
+    def set_update(self, auto: bool, available: bool, text: str) -> None:
+        """자동 업데이트 칸. 시험 모드(서버 없음)에서는 숨긴다."""
+        self.update_box.blockSignals(True)
+        self.update_box.setChecked(auto)
+        self.update_box.blockSignals(False)
+        for w in (self.update_box, self.update_label, self.update_btn):
+            w.setVisible(available)
+        self.update_label.setText(text)
+
+    def set_update_text(self, text: str) -> None:
+        self.update_label.setText(text)
 
     def set_signal_text(self, text: str) -> None:
         self.signal_label.setText(text)

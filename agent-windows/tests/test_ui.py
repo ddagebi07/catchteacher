@@ -10,7 +10,8 @@ from catchteacher_agent.state import ViewState
 
 def make(qapp):
     b = DemoBackend()
-    p = Popup(b, {"sound": lambda on: None, "autostart": lambda on: None, "quit": lambda: None, "unregister": lambda: None})
+    p = Popup(b, {"sound": lambda on: None, "autostart": lambda on: None, "quit": lambda: None, "unregister": lambda: None,
+                       "auto_update": lambda on: None, "update_now": lambda: None})
     b.changed.connect(p.render)
     b.busy.connect(p.set_busy)
     p.render(b.state)

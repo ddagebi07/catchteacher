@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     WEB_DIST: Path | None = Field(
         default=None, description="빌드한 웹(web/dist) 경로. 주면 서버가 웹 화면도 제공한다(Caddy 없이 시험할 때)."
     )
+    AGENT_DIR: Path | None = Field(
+        default=None,
+        description="교사 PC 프로그램 최신판(latest.json, CatchTeacher.exe)을 두는 폴더. 없으면 DB 파일 옆 agent/. "
+        "deploy/fetch-agent.sh가 GitHub Releases에서 받아 채운다.",
+    )
     DEV_INSECURE_HTTP: bool = Field(
         default=False,
         description="개발·학교망 시험 전용. HTTP로 접속하고 쿠키에 Secure를 붙이지 않는다. 운영에서 켜지 않는다.",
@@ -88,6 +93,10 @@ class Settings(BaseSettings):
     RL_STUDENT_REGISTER_WINDOW_S: int = 600
     RL_KIOSK_CALL_PER_MIN: int = 10
     RL_WRITE_PER_DEVICE_PER_MIN: int = 30
+
+    @property
+    def agent_dir(self) -> Path:
+        return self.AGENT_DIR or self.DB_PATH.parent / "agent"
 
     @field_validator("STUDENT_ID_REGEX")
     @classmethod

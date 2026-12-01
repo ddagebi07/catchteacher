@@ -24,6 +24,7 @@ DEFAULT_SERVER = "https://callt.gcflarchive.co.kr"
 @dataclass
 class Settings:
     sound: bool = True
+    auto_update: bool = True  # 서버에서 새 버전을 받아 설치(docs/TOOLBAR_PLAN.md 5장)
     server_url: str = DEFAULT_SERVER
     teacher_name: str = ""  # 등록 결과 표시용(판정에는 쓰지 않음)
     seen_missed_day: str = ""

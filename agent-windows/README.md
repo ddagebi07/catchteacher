@@ -43,3 +43,9 @@ uv run pytest                 # Linux에서도 실행(화면은 offscreen)
 uv run python gen_theme.py    # web/src/theme/tokens.css를 바꾼 뒤
 powershell -ExecutionPolicy Bypass -File .\build.ps1   # Windows에서 exe(Nuitka)
 ```
+
+## 자동 업데이트
+- 서버에 새 빌드가 올라오면 프로그램이 스스로 받아 둡니다(시작 20초 뒤, 이후 1시간마다). 설정 탭에서 상태를 보고 "지금 확인"을 누를 수 있고, 끌 수도 있습니다.
+- 설치는 호출이 없고 팝업이 닫혀 있고 PC를 10분 쓰지 않았을 때, 아니면 다음에 프로그램을 켤 때 합니다. exe 옆에 이전 버전이 `CatchTeacher.exe.old`로 남습니다(문제가 있으면 이 파일 이름을 되돌리면 됩니다).
+- 빌드 번호가 없는 exe(직접 `build.ps1`만 돌린 것, 이전 시험판)는 스스로 바꾸지 않습니다. 이 기능이 들어간 첫 exe는 직접 바꿔 주세요. 그 뒤부터 자동입니다.
+- exe가 읽기 전용 위치(예: 쓰기 권한이 없는 폴더)에 있으면 설치하지 못하고 설정 탭에 알립니다.
