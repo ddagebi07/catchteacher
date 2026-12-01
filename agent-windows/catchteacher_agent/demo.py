@@ -27,6 +27,7 @@ class DemoBackend(QObject):
     changed = Signal(object)  # ViewState
     alert = Signal(object)  # CallItem: PC 알림 1단계(PLAN 3.3)
     closed = Signal(str)  # call id
+    class_notice = Signal(dict)  # 다음 교시 수업 알림(시험용)
     busy = Signal(bool)
 
     is_demo = True
@@ -92,6 +93,9 @@ class DemoBackend(QObject):
         self.changed.emit(self.state)
 
     # ── 시험 도구 ─────────────────────────────
+    def create_test_class_notice(self) -> None:
+        self.class_notice.emit({"teacher_id": 1, "period_no": 4, "label": "2교시", "start": "10:00", "minutes": 3, "place": "2-3"})
+
     def create_test_call(self) -> None:
         now = _now()
         call = CallItem(

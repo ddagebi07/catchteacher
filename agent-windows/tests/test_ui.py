@@ -62,3 +62,38 @@ def test_respond_removes_card(qapp):
 def test_selected_mode():
     assert selected_mode(ViewState(True, "IN_CLASS")) is None
     assert selected_mode(ViewState(True, "AWAY", "DND")) == "away"
+
+
+def test_class_notice_text_with_and_without_place():
+    from catchteacher_agent.ui.notice import notice_key, notice_text
+
+    t, b = notice_text({"minutes": 3, "start": "10:00", "place": "2-3"})
+    assert t == "곧 수업이 있어요" and b == "3분 뒤(10:00) 2-3 수업이 있어요."
+    assert notice_text({"minutes": 1, "start": "10:00", "place": None})[1] == "1분 뒤(10:00) 수업이 있어요."
+    assert notice_key({"period_no": 4, "start": "10:00", "place": "2-3"}) == notice_key({"period_no": 4, "start": "10:00", "place": "2-3"})
+
+
+def test_class_notice_window_shows_and_hides(qapp):
+    from catchteacher_agent.ui.notice import ClassNoticeWindow
+
+    w = ClassNoticeWindow()
+    w.show_notice({"minutes": 2, "start": "10:00", "place": "1-1"})
+    w.show()
+    assert "1-1" in w.body.text() and w.isVisible()
+    w._timer.timeout.emit()
+    assert not w.isVisible()
+    w.deleteLater()
+
+
+def test_server_backend_emits_notice_only_for_me(qapp):
+    from catchteacher_agent.server_backend import ServerBackend
+
+    b = ServerBackend("https://x.example", "tok", "예시")
+    b.teacher_id = 7
+    got = []
+    b.class_notice.connect(got.append)
+    b._on_event("class.upcoming", {"teacher_id": 8, "start": "10:00"})
+    b._on_event("class.upcoming", {"teacher_id": 7, "start": "10:00", "place": "2-3"})
+    assert len(got) == 1 and got[0]["place"] == "2-3"
+    b.stop()
+    b.deleteLater()

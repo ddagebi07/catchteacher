@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     HEARTBEAT_TIMEOUT_S: int = 90
     IDLE_AWAY_S: int = 900
     ESCALATION_STEP_S: int = 45
+    # 수업 시작 몇 분 전에 교사 PC 앱 팝업으로 장소를 알린다(0이면 끔).
+    CLASS_NOTICE_LEAD_MIN: int = Field(3, ge=0, le=30)
     CALL_TTL_S: int = 180
     CALL_COOLDOWN_S: int = 180
     CALL_DAILY_LIMIT: int = 10

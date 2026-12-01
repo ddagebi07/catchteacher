@@ -44,6 +44,7 @@ class ServerBackend(QObject):
     changed = Signal(object)
     alert = Signal(object)
     closed = Signal(str)
+    class_notice = Signal(dict)  # 서버가 보낸 다음 교시 수업 알림
     busy = Signal(bool)
     error = Signal(str)
     unauthorized = Signal()
@@ -103,6 +104,10 @@ class ServerBackend(QObject):
             if call.is_pending:
                 log.info("호출 알림 %s %s", mask_student(call.student_id), call.category)
                 self.alert.emit(call)
+        elif name == "class.upcoming":
+            if data.get("teacher_id") == self.teacher_id:
+                log.info("수업 알림 %s교시", data.get("period_no"))
+                self.class_notice.emit(data)
         elif name == "call.closed":
             self._emit(apply_call(self.state, data))
             self.closed.emit(data["id"])
