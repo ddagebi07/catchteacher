@@ -87,7 +87,8 @@ flowchart LR
 | `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트. 교사 책상은 `rot`만 보내면 서버가 고정 크기로 정함(응답의 `desk`) |
 | `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |
 | `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |
-| `POST /api/calls/{id}/cancel` | 만든 기기 | ✅ |
+| `POST /api/calls/{id}/cancel` | 만든 기기(복도 단말기는 본문 `{student_id}` 필수) | ✅ |
+| `GET /api/calls/history` | 복도 단말기 | ✅ |
 | `POST /api/calls/{id}/respond` | 해당 교사 | ✅ now / later / decline |
 | `GET /api/teacher/calls` | teacher | ✅ 대기 + 오늘 |
 | `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |

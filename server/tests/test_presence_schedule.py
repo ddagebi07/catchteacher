@@ -4,7 +4,7 @@
 근무 시간 기본값 08:00~17:00. 2027-03-01(월) 휴일, 2027-05-08(토)은 월요일 시간표로 근무.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -147,3 +147,55 @@ def test_evaluate_priority(settings):
     assert ps.evaluate(now, None, _ctx(), True, None, settings) == ("IN_CLASS", "schedule")
     locked = SimpleNamespace(received_at=now, locked=True, suspended=False, idle_seconds=0)
     assert ps.evaluate(now, None, _ctx(), False, locked, settings) == ("AWAY", "agent")
+
+
+# ── 점심시간: 기본 부재, 돌아오면 재실(사용자 지시 2026-12-01) ──
+def test_lunch_defaults_to_away_without_agent(world, settings):
+    at(2027, 3, 8, 12, 49, 59)  # 4교시 끝 무렵
+    assert status(world, settings)[0] in ("PRESENT", "IN_CLASS")
+    at(2027, 3, 8, 12, 50)  # 점심 시작(시작 포함)
+    assert status(world, settings) == ("AWAY", "lunch")
+    at(2027, 3, 8, 13, 39, 59)
+    assert status(world, settings) == ("AWAY", "lunch")
+    at(2027, 3, 8, 13, 40)  # 점심 끝(종료 제외): 5교시. 예시교사1은 수업 없음 → 시간표대로 재실
+    assert status(world, settings) == ("PRESENT", "schedule")
+
+
+def test_lunch_manual_present_lasts_until_lunch_ends(world, settings):
+    db = world["db"]
+    at(2027, 3, 8, 12, 55)
+    assert status(world, settings) == ("AWAY", "lunch")
+    ps.set_status(db, world["t1"], "PRESENT", settings)
+    db.commit()
+    assert status(world, settings) == ("PRESENT", "manual")
+    at(2027, 3, 8, 13, 40)
+    assert status(world, settings) == ("PRESENT", "schedule")
+
+
+def _lunch_ctx():
+    p = SimpleNamespace(kind="lunch", start_time=time(12, 50), end_time=time(13, 40), period_no=9)
+    return schedule.Context(in_hours=True, weekday=1, period=p)
+
+
+def _signal(now, *, age=5, idle=0, locked=False):
+    return SimpleNamespace(received_at=now - timedelta(seconds=age), locked=locked, suspended=False, idle_seconds=idle)
+
+
+def test_lunch_return_detected_by_agent_activity(settings):
+    now = datetime(2027, 3, 8, 13, 10, tzinfo=KST)
+    ev = lambda sig: ps.evaluate(now, None, _lunch_ctx(), False, sig, settings)  # noqa: E731
+    # 점심 시작 뒤에 키보드·마우스를 썼다(10분 전이 마지막 사용) → 돌아옴
+    assert ev(_signal(now, idle=600)) == ("PRESENT", "agent")
+    # 마지막 사용이 점심 시작(12:50)보다 앞 → 자리를 비운 채
+    assert ev(_signal(now, idle=20 * 60 + 1)) == ("AWAY", "lunch")
+    # 화면 잠금 또는 신호 끊김은 돌아온 것이 아니다
+    assert ev(_signal(now, locked=True)) == ("AWAY", "lunch")
+    assert ev(_signal(now, age=91)) == ("AWAY", "lunch")
+    # 노트북 프로그램이 없으면 직접 누를 때까지 부재
+    assert ev(None) == ("AWAY", "lunch")
+
+
+def test_lunch_outside_work_hours_is_hours_not_lunch(settings):
+    now = datetime(2027, 3, 8, 13, 10, tzinfo=KST)
+    ctx = schedule.Context(in_hours=False, weekday=1, period=_lunch_ctx().period)
+    assert ps.evaluate(now, None, ctx, False, None, settings) == ("AWAY", "hours")

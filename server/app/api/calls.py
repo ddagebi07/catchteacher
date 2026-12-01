@@ -10,7 +10,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
 from app.models import Call
-from app.schemas import CallCreateIn, CallOut, CallRespondIn
+from app.schemas import CallCancelIn, CallCreateIn, CallOut, CallRespondIn
 from app.services import calls as call_service
 from app.services import devices as device_service
 from app.services.ratelimit import limiter
@@ -61,6 +61,11 @@ def create_call(
     return call_out(call, with_student=dev.kind != "kiosk")
 
 
+@router.get("/history", response_model=list[CallOut], summary="이 복도 단말기의 오늘 호출 내역(복도 단말기)")
+def call_history(auth: Auth = Depends(require(*KIOSK_KINDS)), db: Session = Depends(get_session)) -> list[CallOut]:
+    return [call_out(c, with_student=False) for c in call_service.kiosk_history(db, auth.device)]
+
+
 @router.get("/{call_id}", response_model=CallOut, summary="호출 상태(만든 기기, 해당 교사)")
 def get_call(
     call_id: str,
@@ -74,11 +79,24 @@ def get_call(
     return call_out(call, with_student=dev.kind != "kiosk")
 
 
-@router.post("/{call_id}/cancel", response_model=CallOut, summary="호출 취소(만든 기기)")
+@router.post("/{call_id}/cancel", response_model=CallOut, summary="호출 취소(만든 기기. 복도 단말기는 학번을 다시 보낸다)")
 def cancel_call(
-    call_id: str, auth: Auth = Depends(require(*STUDENT_KINDS, *KIOSK_KINDS)), db: Session = Depends(get_session)
+    call_id: str,
+    body: CallCancelIn | None = None,
+    auth: Auth = Depends(require(*STUDENT_KINDS, *KIOSK_KINDS)),
+    db: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> CallOut:
-    call = call_service.cancel(db, call_id, auth.device)
+    student_id = None
+    if auth.device.kind == "kiosk":
+        # 학번 맞히기 시도를 막는다(호출 만들기와 같은 한도)
+        wait = limiter.check_and_hit("kiosk_cancel", str(auth.device.id), settings.RL_KIOSK_CALL_PER_MIN, 60)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "요청이 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
+        if body is None:
+            raise ApiError(400, "auth_required", "학번을 입력해 주세요.")
+        student_id = device_service.validate_student_id(settings, body.student_id)
+    call = call_service.cancel(db, call_id, auth.device, student_id)
     return call_out(call, with_student=auth.kind != "kiosk")
 
 

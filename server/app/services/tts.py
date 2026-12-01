@@ -2,7 +2,7 @@
 
 - TTS_ENGINE=polly일 때만 쓴다. 기본값 browser는 화면의 브라우저 음성을 쓴다.
 - 자격 증명은 EC2 인스턴스 역할(IMDSv2)에서 boto3가 가져온다. 코드·설정 파일에 키를 두지 않는다.
-- Polly에 보내는 글은 "○○ 선생님, 일 공 이 공삼 학생이 복도에 있습니다." 뿐이다(학번 외 개인정보 없음).
+- Polly에 보내는 글은 "○○ 선생님, 학생이 기다리고 있습니다." 뿐이다(교사 이름 외 개인정보 없음, 문구 통일 2026-12-01).
   글과 음성은 저장하지 않고 로그에도 남기지 않는다. 같은 글은 메모리에서 잠깐 다시 쓴다(시험 문구 등).
 - 실패하면 TtsError. 화면은 브라우저 음성으로 넘어간다.
 """
@@ -15,25 +15,17 @@ from typing import Any
 
 from app.config import Settings
 
-DIGIT_KO = ["공", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
 CACHE_MAX = 20
-TEST_TEXT_ARGS = ("홍길동", "10203")
+TEST_TEXT_ARGS = ("홍길동",)
 
 
 class TtsError(Exception):
     pass
 
 
-def student_id_speech(student_id: str) -> str:
-    """앞 세 자리는 한 자리씩, 4·5번째는 붙여서(사용자 지정). web/src/components/sound.ts와 같은 규칙."""
-    ko = [DIGIT_KO[int(d)] if d.isdigit() else d for d in student_id]
-    parts = ko[:3] + (["".join(ko[3:])] if len(ko) > 3 else [])
-    return " ".join(p for p in parts if p)
-
-
-def announcement_text(teacher_name: str, student_id: str | None) -> str:
-    who = f"{student_id_speech(student_id)} 학생이" if student_id else "학생이"
-    return f"{teacher_name} 선생님, {who} 복도에 있습니다."
+def announcement_text(teacher_name: str) -> str:
+    """web/src/components/sound.ts의 announcementText와 같은 문구."""
+    return f"{teacher_name} 선생님, 학생이 기다리고 있습니다."
 
 
 _lock = threading.Lock()

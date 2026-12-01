@@ -122,6 +122,12 @@ class CallOut(BaseModel):
     student_id: str | None = None  # 교사·생성 기기에만
 
 
+class CallCancelIn(Strict):
+    """복도 단말기에서 호출을 취소할 때 학번을 다시 받는다(호출한 학생 본인 확인, 사용자 지시 2026-12-01)."""
+
+    student_id: str = Field(min_length=5, max_length=5)
+
+
 class CallRespondIn(Strict):
     action: Literal["now", "later", "decline"]
 
@@ -144,7 +150,7 @@ class CallModeIn(Strict):
 
 class PresenceOut(BaseModel):
     status: PresenceStatus
-    source: Literal["manual", "schedule", "agent", "hours"]
+    source: Literal["manual", "schedule", "agent", "hours", "lunch"]
     call_mode: CallMode
     call_mode_source: Literal["instant", "rule", "default"]
     call_mode_expires_at: datetime | None = None

@@ -150,6 +150,7 @@ function presenceHint(p: MyPresence): string {
     return `직접 '${now}'(으)로 바꿨어요. ${until ? `${until}에 ` : ""}시간표대로 돌아갑니다.`;
   }
   if (p.source === "hours") return `지금은 근무 시간이 아니라서 '${now}'로 보여요.`;
+  if (p.source === "lunch") return "점심시간에는 기본이 '부재'예요. 식사 뒤 노트북을 쓰면 자동으로 '재실'이 되고, 프로그램이 없으면 '재실'을 눌러 주세요.";
   if (p.status === "IN_CLASS") return "시간표상 수업 중이라 '수업 중'으로 보여요. 호출을 받으려면 '재실'을 누르세요.";
   return `시간표대로 '${now}'로 보여요. 수업 시간에는 자동으로 '수업 중'이 됩니다.`;
 }

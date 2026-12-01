@@ -140,19 +140,7 @@ export function announce(text: string, serverPath: string | null, delayMs = 900)
   });
 }
 
-const DIGIT_KO = ["공", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
-
-/**
- * 학번 읽기(사용자 지정 2026-11-30): 앞 세 자리는 한 자리씩, 4·5번째는 붙여서.
- * 10203 → "일 공 이 공삼", 30113 → "삼 공 일 일삼". 숫자 대신 한글로 넘겨 TTS가 "만이백삼"처럼 읽지 않게 한다.
- */
-export function studentIdSpeech(id: string): string {
-  const ko = id.split("").map((d) => DIGIT_KO[Number(d)] ?? d);
-  return [...ko.slice(0, 3), ko.slice(3).join("")].filter(Boolean).join(" ");
-}
-
-/** "예시교사1 선생님, 일 공 이 공삼 학생이 복도에 있습니다." */
-export function announcementText(c: { teacher_name?: string; student_id?: string | null }): string {
-  const who = c.student_id ? `${studentIdSpeech(c.student_id)} 학생이` : "학생이";
-  return `${c.teacher_name ?? ""} 선생님, ${who} 복도에 있습니다.`;
+/** "예시교사1 선생님, 학생이 기다리고 있습니다." (문구 통일, 사용자 지시 2026-12-01. 학번은 읽지 않는다.) */
+export function announcementText(c: { teacher_name?: string }): string {
+  return `${c.teacher_name ?? ""} 선생님, 학생이 기다리고 있습니다.`;
 }
