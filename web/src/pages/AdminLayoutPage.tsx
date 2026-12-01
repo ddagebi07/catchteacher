@@ -178,8 +178,9 @@ export function AdminLayoutPage() {
     const ys = [0, 500, 1000, ...others.flatMap((s) => [s.y, s.y + s.h / 2, s.y + s.h])];
     const sx = snapAxis(lo.x + dx, hi.x + dx, xs, free);
     const sy = snapAxis(lo.y + dy, hi.y + dy, ys, free);
-    const mx = clamp(dx + sx.delta, -lo.x, 1000 - hi.x);
-    const my = clamp(dy + sy.delta, -lo.y, 1000 - hi.y);
+    // 서버는 정수만 받는다. 가운데 선에 붙일 때 .5가 생기므로 반올림한다.
+    const mx = Math.round(clamp(dx + sx.delta, -lo.x, 1000 - hi.x));
+    const my = Math.round(clamp(dy + sy.delta, -lo.y, 1000 - hi.y));
     const at = new Map(d.origs);
     setSeats((ss) => ss.map((s, i) => (at.has(i) ? { ...s, x: at.get(i)!.x + mx, y: at.get(i)!.y + my } : s)));
     // 맞춰진 선만 안내선으로 보여 준다(경계에 막혀 어긋났으면 숨김)
@@ -252,8 +253,11 @@ export function AdminLayoutPage() {
     if (officeId == null) return;
     setMsg(null);
     try {
-      await put(`/admin/offices/${officeId}/layout`, { seats });
-      setSaved(JSON.stringify(seats));
+      // 어떤 경로로든 소수가 섞여도 정수로 보낸다(서버 검사: 0~999)
+      const whole = seats.map((q) => ({ ...q, x: Math.round(q.x), y: Math.round(q.y), w: Math.round(q.w), h: Math.round(q.h) }));
+      await put(`/admin/offices/${officeId}/layout`, { seats: whole });
+      setSeats(whole);
+      setSaved(JSON.stringify(whole));
       setMsg({ tone: "success", text: "저장했어요. 복도와 교무실 화면에 바로 반영됩니다." });
     } catch (e) {
       setMsg({ tone: "danger", text: e instanceof ApiError ? e.message : "저장하지 못했습니다." });
