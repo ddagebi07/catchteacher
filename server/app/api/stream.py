@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import clock
+from app.api import duties as duty_api
 from app.api.auth import Auth, require
 from app.config import get_settings
 from app.db import get_session, session_scope
@@ -25,6 +26,7 @@ from app.models import Call, Device, Office, Seat, Teacher
 from app.services import calls as call_service
 from app.services.escalation import LEVEL_MONITOR
 from app.services import presence as presence_service
+from app.services import waitlist as waitlist_service
 from app.services.events import CLOSE, Subscriber, broker
 
 router = APIRouter(tags=["실시간"])
@@ -76,11 +78,13 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         ).all()
         snap["teacher"] = presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) if t else None
         snap["calls"] = [call_service.to_dict(c, t) for c in calls]
+        snap["waitlist"] = waitlist_service.list_for(db, t.id) if t else []
         return snap
 
     # kiosk, student_web
     snap["home_office_id"] = dev.office_id
-    snap["offices"] = [{"id": o.id, "name": o.name} for o in offices]
+    snap["offices"] = [{"id": o.id, "name": o.name, "location": o.location} for o in offices]
+    snap["duties"] = duty_api.list_duties(db)
     snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) for t in teachers]
     snap["layouts"] = _layouts(db, [o.id for o in offices])
     mine_q = select(Call).where(Call.status == "PENDING", Call.origin_device_id == dev.id)

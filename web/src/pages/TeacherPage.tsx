@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallInfo, type Me, type MyPresence } from "../api/types";
-import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, tName, useClock } from "../components/common";
+import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, phoneText, tName, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
 // 교사 PC 웹(최소 구성): 상태 전환과 쌓인 호출 확인·응답.
@@ -14,6 +14,7 @@ export function TeacherPage({ me }: { me: Me }) {
       chime(2);
       document.title = "● 학생 호출 · 교사 호출";
     }
+    if (e.type === "waitlist.changed" && e.data?.count > 0) chime(1);
   }, []);
   const { snap, conn, refresh } = useLive(onEvent);
   const [err, setErr] = useState("");
@@ -26,6 +27,7 @@ export function TeacherPage({ me }: { me: Me }) {
 
   const pending = (snap?.calls ?? []).filter((c) => c.status === "PENDING");
   const done = (snap?.calls ?? []).filter((c) => c.status !== "PENDING");
+  const waitlist = snap?.waitlist ?? [];
   useEffect(() => {
     document.title = pending.length ? `(${pending.length}) 학생 호출 · 교사 호출` : "교사 호출";
   }, [pending.length]);
@@ -101,6 +103,22 @@ export function TeacherPage({ me }: { me: Me }) {
           {pending.map((c) => (
             <PendingRow key={c.id} c={c} now={now} busy={busy}
               respond={(action) => act(() => post(`/calls/${c.id}/respond`, { action }))} />
+          ))}
+        </section>
+
+        <section className="card" aria-label="미리 줄선 학생">
+          <h2>미리 줄선 학생 {waitlist.length > 0 && <span className="badge warning">{waitlist.length}</span>}</h2>
+          <p className="muted">자리에 안 계실 때 복도 화면에서 남긴 학생이에요. 전화한 뒤 '연락함'을 누르면 번호가 지워져요. 누르지 않아도 오늘 밤 12시에 지워져요.</p>
+          {waitlist.length === 0 && <p className="muted">줄선 학생이 없어요.</p>}
+          {waitlist.map((w, i) => (
+            <div key={w.id} className="list-row">
+              <span className="chip-icon">{i + 1}</span>
+              <div className="list-main">
+                <div><b>{w.student_id}</b> · <a href={`tel:${w.phone}`}>{phoneText(w.phone)}</a></div>
+                <div className="muted">{hhmm(w.created_at)}에 남김</div>
+              </div>
+              <button className="btn primary" disabled={busy} onClick={() => act(() => post(`/teacher/waitlist/${w.id}/done`))}>연락함</button>
+            </div>
           ))}
         </section>
 

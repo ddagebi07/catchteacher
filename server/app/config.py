@@ -48,7 +48,8 @@ class Settings(BaseSettings):
     )
 
     # PLAN 0.2
-    STUDENT_ID_REGEX: str = r"^\d{5}$"
+    # 학년 1~3, 반 01~10, 번호 01~30(사용자 지시 2026-12-01, 추후 세밀화 예정)
+    STUDENT_ID_REGEX: str = r"^[1-3](0[1-9]|10)(0[1-9]|[12]\d|30)$"
     WORK_START: str = "08:00"
     WORK_END: str = "17:00"
     HEARTBEAT_INTERVAL_S: int = 30

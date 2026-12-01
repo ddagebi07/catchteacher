@@ -122,7 +122,7 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
 def validate_student_id(settings: Settings, student_id: str) -> str:
     sid = student_id.strip()
     if not re.fullmatch(settings.STUDENT_ID_REGEX, sid):
-        raise ApiError(400, "invalid_student_id", "학번 5자리를 정확히 입력해 주세요.")
+        raise ApiError(400, "invalid_student_id", "학번을 다시 확인해 주세요.")
     return sid
 
 

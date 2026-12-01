@@ -75,3 +75,14 @@ export function hhmm(iso: string) {
   // 학교 시각(서울)으로. 기기 시간대 설정이 틀려도 같게 보인다.
   return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 }
+
+/** 학번 규칙(사용자 지시 2026-12-01): 학년 1~3, 반 01~10, 번호 01~30. 서버의 STUDENT_ID_REGEX 기본값과 같다. */
+export const validStudentId = (id: string) => /^[1-3](0[1-9]|10)(0[1-9]|[12]\d|30)$/.test(id);
+
+/** 01012345678 → 010-1234-5678 */
+export function phoneText(p: string): string {
+  const d = p.replace(/\D/g, "");
+  if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+  return d;
+}

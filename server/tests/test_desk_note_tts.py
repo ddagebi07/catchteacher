@@ -161,8 +161,8 @@ def test_tts_unreachable_only_when_teacher_offline(world, bare_client, settings)
     present(bare_client, w["teacher1"])
     present(bare_client, w["teacher2"])
     tloop, tsub = _listen("teacher_web", device_id=999, teacher_id=w["t1"].id, office_id=None)
-    call(bare_client, w, sid="11111", teacher=w["t1"])  # 교사1 화면 연결됨 → 읽지 않음
-    call(bare_client, w, sid="22222", teacher=w["t2"])  # 교사2 연결 없음 → 바로 읽음
+    call(bare_client, w, sid="10111", teacher=w["t1"])  # 교사1 화면 연결됨 → 읽지 않음
+    call(bare_client, w, sid="20222", teacher=w["t2"])  # 교사2 연결 없음 → 바로 읽음
     assert _tick(settings) == 1
     _drain(tloop, tsub)
 

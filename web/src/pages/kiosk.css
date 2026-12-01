@@ -37,3 +37,21 @@
 /* 배치도를 크게: 안내 문구는 제목 줄에 두고, 배치도는 가운데 */
 .kiosk-hint { flex: 1; font-size: var(--text-lg); }
 .kiosk > .seat-fit { align-items: center; }
+.kiosk-phone {
+  text-align: center; font-size: var(--text-2xl); font-weight: 700; letter-spacing: 0.04em;
+  padding: 12px; border-radius: var(--radius-input); background: var(--primary-tint); color: var(--primary-text);
+}
+/* 찾는 방법 탭: 선생님으로 찾기 / 업무로 찾기 */
+.kiosk-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--radius-pill); background: var(--surface); }
+.kiosk-mode button {
+  min-height: var(--touch-min); border: 0; border-radius: var(--radius-pill); background: transparent;
+  font: inherit; font-size: var(--text-lg); font-weight: 700; color: var(--text-secondary);
+}
+.kiosk-mode button[aria-selected="true"] { background: var(--primary); color: var(--on-primary); }
+/* 업무로 찾기: 배치도 자리를 차지하고 넘치면 그 안에서 스크롤 */
+.kiosk > .kiosk-duties { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.kiosk-duty-group h2 { font-size: var(--text-lg); margin-bottom: 8px; }
+.kiosk-duty-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--gap-card); }
+.kiosk-duty { min-height: 72px; font-size: var(--text-xl); background: var(--surface); }
+.kiosk-duty-teacher { background: var(--surface-raised); display: flex; justify-content: space-between; align-items: center; min-height: 64px; font-size: var(--text-xl); }
+.kiosk-visit { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: var(--text-xl); }

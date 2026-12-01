@@ -105,3 +105,4 @@ button { font: inherit; cursor: pointer; }
 }
 @keyframes server-wait-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .server-wait-spinner { animation-duration: 3s; } }
+.list-main { flex: 1; min-width: 0; }

@@ -45,14 +45,14 @@ def test_protected_routes_need_auth(bare_client, method, path):
 
 
 def test_unimplemented_route_returns_501_in_error_format(engine, client):
-    client.post("/api/students/register", json={"student_id": "12345"})
+    client.post("/api/students/register", json={"student_id": "10215"})
     r = client.get("/api/appointments/mine")
     assert r.status_code == 501
     assert r.json()["error"]["code"] == "not_implemented"
 
 
 def test_student_cannot_use_teacher_routes(engine, client):
-    client.post("/api/students/register", json={"student_id": "12345"})
+    client.post("/api/students/register", json={"student_id": "10215"})
     r = client.put("/api/teacher/presence", json={"status": "PRESENT"})
     assert r.status_code == 403
 
@@ -63,7 +63,7 @@ def test_validation_error_does_not_echo_input(engine, client):
 
 
 def test_office_teachers_listing(seeded, client):
-    client.post("/api/students/register", json={"student_id": "12345"})
+    client.post("/api/students/register", json={"student_id": "10215"})
     offices = client.get("/api/offices").json()
     a = next(o for o in offices if o["name"] == "교무실A")
     teachers = client.get(f"/api/offices/{a['id']}/teachers").json()
