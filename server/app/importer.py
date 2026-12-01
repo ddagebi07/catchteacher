@@ -355,33 +355,40 @@ def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_ru
             errors.append(f"{ln}행: {t.name} {day_name(wd)} {p.label}이(가) 두 번 있습니다")
             continue
         place = r.get("place") or None
-        wanted[key] = (f"{t.name} {day_name(wd)} {p.label}", place)
+        subject = r.get("subject") or None
+        wanted[key] = (f"{t.name} {day_name(wd)} {p.label}", place, subject)
     if errors:
         raise ImportError_(errors)
     existing = {(e.teacher_id, e.weekday, e.period_no): e for e in db.scalars(select(TimetableEntry)).all()}
     names = {t.id: t.name for t in db.scalars(select(Teacher)).all()}
     plan = Plan()
-    at = lambda pl: f" ({pl})" if pl else ""  # noqa: E731
-    for key, (desc, place) in sorted(wanted.items(), key=lambda kv: kv[1][0]):
+    def at(pl: str | None, sj: str | None = None) -> str:
+        inner = " ".join(x for x in (pl, sj) if x)
+        return f" ({inner})" if inner else ""
+    for key, (desc, place, subject) in sorted(wanted.items(), key=lambda kv: kv[1][0]):
         e = existing.get(key)
         if e is None:
-            plan.added.append(desc + at(place))
-        elif e.place != place:
+            plan.added.append(desc + at(place, subject))
+            continue
+        if e.place != place:
             plan.changed.append(f"{desc}: 장소 {e.place or '없음'} → {place or '없음'}")
+        if e.subject != subject:
+            plan.changed.append(f"{desc}: 과목 {e.subject or '없음'} → {subject or '없음'}")
     for key in sorted(existing):
         if key not in wanted:
             p = periods.get((key[1], key[2]))
             plan.removed.append(f"{names.get(key[0], key[0])} {day_name(key[1])} {p.label if p else f'순번 {key[2]}'}"
-                                + at(existing[key].place))
+                                + at(existing[key].place, existing[key].subject))
     if not dry_run:
         for key, e in existing.items():
             if key not in wanted:
                 db.delete(e)
             else:
-                e.place = wanted[key][1]
-        for key, (_desc, place) in wanted.items():
+                e.place, e.subject = wanted[key][1], wanted[key][2]
+        for key, (_desc, place, subject) in wanted.items():
             if key not in existing:
-                db.add(TimetableEntry(teacher_id=key[0], weekday=key[1], period_no=key[2], place=place))
+                db.add(TimetableEntry(teacher_id=key[0], weekday=key[1], period_no=key[2], place=place,
+                                      subject=subject))
     return plan
 
 
@@ -527,13 +534,13 @@ def _export_timetable(db: Session) -> list[list[object]]:
                 n += 1
                 ordinal[(wd, p.period_no)] = csvforms.class_number(p.label) or n
     teachers = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
-    grid: dict[int, dict[int, list[tuple[int, str | None]]]] = {t.id: {} for t in teachers}
+    grid: dict[int, dict[int, list[tuple[int, str | None, str | None]]]] = {t.id: {} for t in teachers}
     for e in db.scalars(select(TimetableEntry)):
         if e.teacher_id in grid and (e.weekday, e.period_no) in ordinal:
-            grid[e.teacher_id].setdefault(e.weekday, []).append((ordinal[(e.weekday, e.period_no)], e.place))
+            grid[e.teacher_id].setdefault(e.weekday, []).append((ordinal[(e.weekday, e.period_no)], e.place, e.subject))
     rows: list[list[object]] = [["선생님", *(day_name(d) for d in days)]]
     for t in teachers:
-        rows.append([t.name, *(" ".join(csvforms.slot_text(n, pl) for n, pl in sorted(grid[t.id].get(d, []),
+        rows.append([t.name, *(" ".join(csvforms.slot_text(n, pl, sj) for n, pl, sj in sorted(grid[t.id].get(d, []),
                                                                                        key=lambda x: x[0]))
                                for d in days)])
     return rows

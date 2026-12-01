@@ -74,3 +74,21 @@ def test_roster_timetable_name(world, bare_client):
     # 빈 글이면 지운다
     r = bare_client.patch(f"/api/admin/teachers/{t1}", json={"timetable_name": ""}, headers=h)
     assert {t["id"]: t["timetable_name"] for t in r.json()["teachers"]}[t1] is None
+
+
+def test_subject_roundtrip_change_and_old_syntax(world, bare_client):
+    """과목은 '1(1-1:국어)'로 적는다(사용자 승인 2026-12-01). 장소 없이 '3(:수학)'도 되고, 예전 문법도 그대로 받는다."""
+    from sqlalchemy import select
+
+    from app.models import TimetableEntry
+
+    h, db = world["admin"], world["db"]
+    assert _upload(bare_client, h, "선생님,월,화,수,목,금\n예시교사1,1(1-1:국어) 2(1-2),,3(:수학),,\n").status_code == 200
+    rows = {(e.weekday, e.place, e.subject) for e in db.scalars(select(TimetableEntry))}
+    assert rows == {(1, "1-1", "국어"), (1, "1-2", None), (3, None, "수학")}
+    tt = bare_client.get("/api/admin/csv/timetable", headers=h).text
+    assert "예시교사1,1(1-1:국어) 2(1-2),,3(:수학),," in tt
+    res = _upload(bare_client, h, "선생님,월,화,수,목,금\n예시교사1,1(1-1:문학) 2(1-2),,3(:수학),,\n", dry_run=True).json()
+    assert res["changed"] == ["예시교사1 월 1교시: 과목 국어 → 문학"]
+    bad = _upload(bare_client, h, "선생님,월,화,수,목,금\n예시교사1,1(1-1:" + "가" * 31 + "),,,,\n", dry_run=True)
+    assert bad.status_code == 400 and any("과목은 30자" in d for d in bad.json()["error"]["details"])
