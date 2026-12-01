@@ -11,6 +11,9 @@
 .kiosk-big.tone-primary { background: var(--primary-tint); color: var(--primary-text); }
 .kiosk-big.tone-danger { background: var(--danger-tint); color: var(--danger); }
 .kiosk-big.tone-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+.kiosk-big.tone-warning { background: var(--warning-bg); color: var(--warning-fg); }
+/* 두세 줄짜리 안내 문구 */
+.kiosk-big.long { font-size: var(--text-xl); line-height: 1.5; word-break: keep-all; }
 .kiosk-cats { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--gap-card); }
 .kiosk-cat { min-height: 72px; font-size: var(--text-xl); }
 .kiosk-id { display: flex; justify-content: center; gap: 10px; }
