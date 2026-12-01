@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 from app import clock
 from app.config import Settings
 from app.db import queue_event
-from app.models import TimetableEntry
-from app.services import events, schedule
+from app.models import Teacher, TimetableEntry
+from app.services import events, schedule, tenancy
 
 _sent: set[tuple[date, int, int]] = set()  # (날짜, 교사, 교시)
 
@@ -36,18 +36,26 @@ def notify_due(db: Session, settings: Settings) -> int:
     today = now.date()
     for key in [k for k in _sent if k[0] != today]:
         _sent.discard(key)
-    info = schedule.day_info(db, today)
-    if not info.workday:
-        return 0
     t = now.time().replace(microsecond=0)
     sent = 0
-    for p in schedule.periods_of(db, info.weekday):
+    for sid in tenancy.active_school_ids(db):  # 교시표는 학교마다 다르다(T1)
+        sent += _notify_school(db, sid, today, now, t, lead)
+    return sent
+
+
+def _notify_school(db: Session, sid: int, today: date, now: datetime, t, lead: int) -> int:  # noqa: ANN001
+    info = schedule.day_info(db, sid, today)
+    if not info.workday:
+        return 0
+    sent = 0
+    for p in schedule.periods_of(db, sid, info.weekday):
         if p.kind != "class" or not (t < p.start_time <= (now + timedelta(minutes=lead)).time()):
             continue
         entries = db.execute(
-            select(TimetableEntry.teacher_id, TimetableEntry.place).where(
-                TimetableEntry.weekday == info.weekday, TimetableEntry.period_no == p.period_no
-            )
+            select(TimetableEntry.teacher_id, TimetableEntry.place)
+            .join(Teacher, Teacher.id == TimetableEntry.teacher_id)
+            .where(Teacher.school_id == sid, TimetableEntry.weekday == info.weekday,
+                   TimetableEntry.period_no == p.period_no)
         ).all()
         for teacher_id, place in entries:
             key = (today, teacher_id, p.period_no)

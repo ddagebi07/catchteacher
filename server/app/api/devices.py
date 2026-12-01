@@ -19,7 +19,7 @@ from app.api.auth import (
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Classroom, Office, Teacher
+from app.models import Classroom, Office, School, Teacher
 from app.schemas import (
     FcmTokenIn,
     ClassroomRef,
@@ -30,6 +30,7 @@ from app.schemas import (
     PairIn,
     PairOut,
     PublicKeyOut,
+    SchoolRef,
     TeacherRef,
     WebPushSubscriptionIn,
     WebPushUnsubscribeIn,
@@ -111,7 +112,11 @@ def me(auth: Auth = Depends(require()), db: Session = Depends(get_session)) -> M
         expires_at=d.expires_at,
         student_id=d.student_id,
         can_admin=can_admin(db, d),
+        operator=d.kind == "admin" and d.operator,
     )
+    school = db.get(School, d.school_id)
+    if school is not None:
+        out.school = SchoolRef(id=school.id, name=school.name)
     if d.teacher_id is not None:
         t = db.get(Teacher, d.teacher_id)
         if t is not None:

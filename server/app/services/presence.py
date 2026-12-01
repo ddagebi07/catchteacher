@@ -126,9 +126,10 @@ class Live:
         return public(teacher, st, self.places.get(teacher.id), teacher.id in self.after_class)
 
 
-def live(db: Session, settings: Settings | None = None) -> Live:
+def live(db: Session, sid: int, settings: Settings | None = None) -> Live:
+    """그 학교의 지금 시간표 정보(T1)."""
     s = settings or get_settings()
-    ctx = schedule.context(db, clock.now(), s.WORK_START, s.WORK_END)
+    ctx = schedule.context(db, sid, clock.now(), s.WORK_START, s.WORK_END)
     return Live(schedule.class_places(db, ctx), schedule.after_class_ids(db, ctx))
 
 
@@ -163,14 +164,14 @@ def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True, lv: 
         changed = changed or note_changed
     db.flush()
     if changed:
-        shown = (lv or live(db)).public(teacher, st)
+        shown = (lv or live(db, teacher.school_id)).public(teacher, st)
         _remember(teacher.id, shown)
-        queue_event(db, "presence.changed", shown, events.everyone)
+        queue_event(db, "presence.changed", shown, events.school(teacher.school_id))
 
 
 def _evaluate_one(db: Session, teacher: Teacher, settings: Settings) -> tuple[str, str]:
     now = clock.now()
-    ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
+    ctx = schedule.context(db, teacher.school_id, now, settings.WORK_START, settings.WORK_END)
     return evaluate(
         now,
         db.get(PresenceOverride, teacher.id),
@@ -190,7 +191,7 @@ def set_status(db: Session, teacher: Teacher, status: str, settings: Settings, d
         if ov is not None:
             db.delete(ov)
     else:
-        exp = schedule.next_boundary(db, now, settings.WORK_START, settings.WORK_END)
+        exp = schedule.next_boundary(db, teacher.school_id, now, settings.WORK_START, settings.WORK_END)
         if ov is None:
             db.add(PresenceOverride(teacher_id=teacher.id, status=status, set_at=now, expires_at=exp,
                                     set_by_device_id=device_id))
@@ -215,21 +216,29 @@ def refresh_all(db: Session, settings: Settings) -> int:
     for ov in db.scalars(select(PresenceOverride).where(PresenceOverride.expires_at <= now)).all():
         db.delete(ov)
     db.flush()
-    ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
-    teaching = schedule.teaching_ids(db, ctx)
-    lv = Live(schedule.class_places(db, ctx), schedule.after_class_ids(db, ctx))
-    absent = schedule.absent_ids(db, ctx, now)
     overrides = {o.teacher_id: o for o in db.scalars(select(PresenceOverride)).all()}
     signals = {s.teacher_id: s for s in db.scalars(select(AgentSignal)).all()}
     n = 0
-    for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all():
+    for sid in db.scalars(select(Teacher.school_id).where(Teacher.active.is_(True)).distinct()).all():
+        n += _refresh_school(db, settings, sid, now, overrides, signals)
+    return n
+
+
+def _refresh_school(db: Session, settings: Settings, sid: int, now: datetime, overrides: dict, signals: dict) -> int:
+    """한 학교의 교사들(교시표·학사일정이 학교마다 다르다, T1)."""
+    ctx = schedule.context(db, sid, now, settings.WORK_START, settings.WORK_END)
+    teaching = schedule.teaching_ids(db, ctx)
+    lv = Live(schedule.class_places(db, ctx), schedule.after_class_ids(db, ctx))
+    absent = schedule.absent_ids(db, ctx, now)
+    n = 0
+    for t in db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))).all():
         status, source = evaluate(now, overrides.get(t.id), ctx, t.id in teaching, signals.get(t.id), settings, t.id in absent)
         cur = get(db, t.id)
         if db.get(Presence, t.id) is not None and (cur.status, cur.source) == (status, source):
             shown = lv.public(t, cur)
             before = _last_sent.get(t.id, (None, False))
             if _remember(t.id, shown) != before:
-                queue_event(db, "presence.changed", shown, events.everyone)
+                queue_event(db, "presence.changed", shown, events.school(sid))
             continue
         _save(db, t, State(status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until),
               manual=False, lv=lv)
@@ -263,11 +272,14 @@ def expire_notes(db: Session) -> int:
     """기한이 지난 상태 메시지를 지우고 알린다. 스케줄러가 1초마다 부른다."""
     now = clock.now()
     rows = db.scalars(select(Presence).where(Presence.note_until.is_not(None), Presence.note_until <= now)).all()
-    lv = live(db) if rows else None
+    lvs: dict[int, Live] = {}
     for p in rows:
         p.note, p.note_until = "", None
         teacher = db.get(Teacher, p.teacher_id)
-        queue_event(db, "presence.changed", lv.public(teacher, get(db, teacher.id)), events.everyone)
+        sid = teacher.school_id
+        if sid not in lvs:
+            lvs[sid] = live(db, sid)
+        queue_event(db, "presence.changed", lvs[sid].public(teacher, get(db, teacher.id)), events.school(sid))
     if rows:
         db.flush()
     return len(rows)

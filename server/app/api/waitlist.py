@@ -47,7 +47,7 @@ def add(
     if wait is not None:
         raise ApiError(429, "rate_limited", "요청이 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
     teacher = db.get(Teacher, body.teacher_id)
-    if teacher is None or not teacher.active:
+    if teacher is None or not teacher.active or teacher.school_id != auth.school_id:
         raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
     sid = device_service.validate_student_id(settings, body.student_id)
     phone = service.clean_phone(body.phone)

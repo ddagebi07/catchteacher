@@ -100,6 +100,16 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/dev/deploy/i
 - DB·설정·페어링 코드는 운영과 따로다. 실제 명단 대신 시험용 명단을 넣는다.
 - NEIS 키는 개발 서버의 `/etc/teachercall/env`에 따로 넣는다(`TC_NEIS_API_KEY=`).
 
+## 여러 학교 (한 서버)
+
+학교마다 명단·시간표·기기·설정이 따로다. 처음 설치하면 학교가 하나 있고, 지금까지의 자료는 그 학교의 것이다.
+
+1. 학교를 추가할 관리자 기기를 서버 운영자로 정한다: `sudo teachercall devices list`로 관리자 기기 ID를 보고 `sudo teachercall operator grant ID`.
+2. 그 기기의 관리 화면 '학교 추가(운영자)'에서 학교를 추가하면 새 학교의 관리자 기기 코드가 한 번 나온다. 그 학교 담당자가 그 코드로 관리자 기기를 등록해 명단·시간표를 넣는다.
+3. CLI로도 된다: `sudo teachercall schools add "학교 이름"` 뒤 `sudo teachercall pair-code admin --school 학교ID`.
+
+학교가 둘 이상이면 `import`, `pair-code`, `devices`, `student` 명령에 `--school 학교ID`를 붙인다.
+
 ## 서버 음성(AWS Polly) 켜기
 
 공용 화면 음성 안내를 AWS Polly 신경망 음성으로 바꾼다. 켜지 않거나 실패하면 화면의 브라우저 음성으로 읽는다.
