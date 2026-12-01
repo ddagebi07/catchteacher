@@ -82,6 +82,7 @@ def test_class_notice_window_shows_and_hides(qapp):
     assert "1-1" in w.body.text() and w.isVisible()
     w._timer.timeout.emit()
     assert not w.isVisible()
+    w.deleteLater()
 
 
 def test_server_backend_emits_notice_only_for_me(qapp):
@@ -94,3 +95,5 @@ def test_server_backend_emits_notice_only_for_me(qapp):
     b._on_event("class.upcoming", {"teacher_id": 8, "start": "10:00"})
     b._on_event("class.upcoming", {"teacher_id": 7, "start": "10:00", "place": "2-3"})
     assert len(got) == 1 and got[0]["place"] == "2-3"
+    b.stop()
+    b.deleteLater()
