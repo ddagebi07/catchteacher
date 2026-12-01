@@ -58,6 +58,9 @@ def pair(
     if issued is None:
         limiter.hit("pair_fail", ip)
         raise ApiError(400, "invalid_code", "코드가 맞지 않거나 만료되었습니다.")
+    # 응답을 보내기 전에 커밋한다. get_session의 커밋은 응답이 나간 뒤라서, 받은 토큰으로 바로 /me를 부르면
+    # 아직 없는 기기로 보여 401이 날 수 있었다(CI에서 가끔 재현).
+    db.commit()
     if body.client == "web":
         set_device_cookie(response, issued.token, settings.DEVICE_COOKIE_DAYS * 86400)
         return PairOut(device_kind=issued.device.kind)  # type: ignore[arg-type]

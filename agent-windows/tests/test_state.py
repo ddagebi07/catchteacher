@@ -52,3 +52,27 @@ def test_status_line():
 
 def test_mask_student():
     assert mask_student("10203") == "10***"
+
+
+def test_class_place_in_status_line_and_snapshot_waitlist():
+    from catchteacher_agent.state import ViewState, apply_teacher, apply_waitlist, from_snapshot, status_label, status_line
+
+    t = {"status": "IN_CLASS", "call_mode": "FREE", "callable": False, "note": "", "class_place": "1-1"}
+    st = apply_teacher(ViewState(connected=True), t)
+    assert status_label(st) == "1-1 수업 중" and status_line(st).startswith("1-1 수업 중 · 호출 불가")
+    # 수업이 끝나면 장소는 따라 사라진다
+    st = apply_teacher(st, {**t, "status": "PRESENT", "class_place": "1-1"})
+    assert st.class_place == "" and status_label(st) == "재실"
+    # 장소가 시간표에 없으면 그냥 '수업 중'
+    st = apply_teacher(st, {**t, "class_place": None})
+    assert status_label(st) == "수업 중"
+
+    rows = [
+        {"id": 2, "student_id": "20102", "phone": "01099998888", "created_at": "2027-03-08T01:05:00+00:00"},
+        {"id": 1, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"},
+    ]
+    snap = {"teacher": t, "calls": [], "waitlist": rows}
+    st = from_snapshot(ViewState(connected=False), snap)
+    assert [w.id for w in st.waitlist] == [1, 2]  # 먼저 온 순
+    assert "줄선 학생 2명" in status_line(apply_teacher(st, {**t, "status": "PRESENT", "callable": True}))
+    assert apply_waitlist(st, []).waitlist == ()

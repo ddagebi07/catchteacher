@@ -46,12 +46,24 @@ class CallItem:
 
 
 @dataclass(frozen=True)
+class WaitItem:
+    """미리 줄 선 학생(복도 단말기). 전화번호는 화면에만 두고 파일·로그에 남기지 않는다."""
+
+    id: int
+    student_id: str
+    phone: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class ViewState:
     connected: bool
     status: Status = "AWAY"
     call_mode: CallMode = "FREE"
     callable: bool = False
     note: str = ""
+    class_place: str = ""  # 수업 중일 때 수업하는 곳(예: 1-1). 서버가 시간표로 정한다
+    waitlist: tuple[WaitItem, ...] = ()
     calls: tuple[CallItem, ...] = ()
     seen_missed: frozenset[str] = field(default_factory=frozenset)
 
@@ -73,6 +85,13 @@ class IconSpec:
     color: IconColor
     hollow: bool  # 서버 연결 끊김: 테두리만 있는 빈 원
     count: int  # 0이면 숫자 없음
+
+
+def status_label(st: ViewState) -> str:
+    """재실/수업 중/부재. 수업 장소를 알면 '1-1 수업 중'."""
+    if st.status == "IN_CLASS" and st.class_place:
+        return f"{st.class_place} 수업 중"
+    return STATUS_LABEL[st.status]
 
 
 def icon_color(st: ViewState) -> IconColor:
@@ -104,7 +123,7 @@ def status_line(st: ViewState) -> str:
     if st.status == "AWAY":
         head = "부재"
     elif st.status == "IN_CLASS":
-        head = "수업 중 · 호출 불가"
+        head = f"{status_label(st)} · 호출 불가"
     elif st.call_mode == "DND":
         head = "재실 · 방해 금지"
     elif st.callable:
@@ -116,6 +135,8 @@ def status_line(st: ViewState) -> str:
         extra.append(f"대기 호출 {len(st.pending)}건")
     if st.unseen_missed:
         extra.append(f"부재중 {len(st.unseen_missed)}건")
+    if st.waitlist:
+        extra.append(f"줄선 학생 {len(st.waitlist)}명")
     return " · ".join([head, *extra])
 
 
@@ -155,7 +176,18 @@ def apply_teacher(st: ViewState, d: dict) -> ViewState:
         call_mode=d["call_mode"],
         callable=bool(d["callable"]),
         note=d.get("note") or "",
+        class_place=(d.get("class_place") or "") if d["status"] == "IN_CLASS" else "",
     )
+
+
+def wait_from_dict(d: dict) -> WaitItem:
+    return WaitItem(id=int(d["id"]), student_id=d.get("student_id") or "", phone=d.get("phone") or "", created_at=_dt(d["created_at"]))
+
+
+def apply_waitlist(st: ViewState, rows: list[dict]) -> ViewState:
+    from dataclasses import replace
+
+    return replace(st, waitlist=tuple(sorted((wait_from_dict(r) for r in rows), key=lambda w: w.created_at)))
 
 
 def apply_call(st: ViewState, d: dict) -> ViewState:
@@ -172,4 +204,5 @@ def from_snapshot(st: ViewState, snap: dict) -> ViewState:
 
     t = snap.get("teacher")
     base = replace(st, connected=True, calls=tuple(call_from_dict(c) for c in snap.get("calls", [])))
+    base = apply_waitlist(base, snap.get("waitlist") or [])
     return apply_teacher(base, t) if t else base

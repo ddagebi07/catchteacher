@@ -109,3 +109,23 @@ def test_mode_requests():
     assert mode_requests("dnd", away) == [("presence", "PRESENT"), ("call_mode", "DND")]
     assert mode_requests("away", dnd) == [("presence", "AWAY")]
     assert mode_requests("auto", dnd) == [("presence", "AUTO"), ("call_mode", "SCHEDULE")]
+
+
+def test_waitlist_requests_and_204():
+    import httpx
+
+    from catchteacher_agent.client import ApiClient
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        if req.method == "GET":
+            return httpx.Response(200, json=[{"id": 1, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"}])
+        return httpx.Response(204)
+
+    api = ApiClient("https://x.example", "tok", transport=httpx.MockTransport(handler))
+    assert api.waitlist()[0]["id"] == 1
+    assert api.waitlist_done(1) is None
+    assert seen == [("GET", "/api/teacher/waitlist"), ("POST", "/api/teacher/waitlist/1/done")]
+    api.close()

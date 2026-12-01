@@ -122,6 +122,15 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
         assert wait_until(lambda: b.state.pending == [] and closed == [alerts[0].id])
         assert b.state.calls[0].status == "ACCEPTED_NOW" and b.state.missed == []
 
+        # 미리 줄서기: 복도에서 남기면 PC 목록에 뜨고, '연락함'을 누르면 서버에서 지워진다
+        r = k.post("/api/waitlist", json={"teacher_id": teacher_id, "student_id": "10204", "phone": "010-1234-5678"})
+        assert r.status_code == 201, r.text
+        assert wait_until(lambda: [w.student_id for w in b.state.waitlist] == ["10204"])
+        assert b.state.waitlist[0].phone == "01012345678"
+        b.waitlist_done(b.state.waitlist[0].id)
+        assert wait_until(lambda: b.state.waitlist == ())
+        assert b.api.waitlist() == []
+
         # 같은 선생님으로 새 PC를 등록하면 이 PC는 폐기 → 다시 등록하라고 알림
         register(server["base"], server["code"]("teacher", "예시교사1"))
         assert wait_until(lambda: unauth, ms=15000)
