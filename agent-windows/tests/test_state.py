@@ -36,7 +36,7 @@ def test_disconnected_hides_state_and_count():
     st = ViewState(False, "PRESENT", "FREE", True, calls=(call(1),))
     spec = icon_spec(st)
     assert spec.hollow and spec.color == "gray" and spec.count == 0
-    assert status_line(st) == "서버 연결 끊김"
+    assert status_line(st) == "연결 중입니다 · 잠시만 기다려 주세요"
 
 
 def test_badge_text():
