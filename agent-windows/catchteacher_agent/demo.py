@@ -84,6 +84,8 @@ class DemoBackend(QObject):
                     for c in self.state.calls
                 ),
             )
+            if action == "decline":  # '어려움'을 고르면 방해금지로 바뀐다
+                self.state = replace(self.state, call_mode="DND", callable=False)
             self.closed.emit(call_id)
 
         self._later(apply)

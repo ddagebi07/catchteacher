@@ -284,3 +284,12 @@ def test_alert_progress_bar_runs_over_30_seconds(qapp):
     a.hide()
     assert not a._bar_timer.isActive()  # 닫으면 타이머도 멈춘다
     a.deleteLater()
+
+
+def test_decline_switches_status_to_dnd_in_demo(qapp):
+    b, p = make(qapp)
+    b.create_test_call()
+    p.cards[0].buttons[1].click()  # '어려움'
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert b.state.call_mode == "DND" and not b.state.callable
+    assert p.mode_buttons["dnd"].isChecked()

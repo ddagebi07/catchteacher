@@ -171,7 +171,19 @@ class ServerBackend(QObject):
     def respond(self, call_id: str, action: str, minutes: int | None = None) -> None:
         def work():  # noqa: ANN202
             out = self.api.respond(call_id, action, minutes)
-            return lambda st: apply_call(st, out)
+            mode = None
+            if action == "decline":
+                # '어려움'을 고르면 상태도 방해금지로 바꾼다(사용자 지시 2026-12-01). 바꿔 달라는 요청만 보내고 판정은 서버가 한다.
+                try:
+                    mode = self.api.put_call_mode("DND")
+                except ApiError:
+                    log.warning("어려움 뒤 방해금지로 바꾸지 못함")
+
+            def apply(st: ViewState) -> ViewState:
+                st = apply_call(st, out)
+                return apply_teacher(st, mode) if mode else st
+
+            return apply
 
         self._submit(work)
         # 응답 성공 뒤 서버가 call.closed를 보내므로 알림 창은 그때 닫힌다.
