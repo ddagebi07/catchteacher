@@ -36,7 +36,7 @@ function snapAxis(lo: number, hi: number, targets: number[], useObjects: boolean
 }
 
 const snap = (v: number) => Math.round(v / SNAP) * SNAP;
-const DEFAULT_DESK: DeskSize = { w0: 160, h0: 192, w90: 120, h90: 256 };
+const DEFAULT_DESK: DeskSize = { w0: 100, h0: 96, w90: 60, h90: 160 };
 const deskWH = (d: DeskSize, rot: Rot) => (rot === 0 || rot === 180 ? { w: d.w0, h: d.h0 } : { w: d.w90, h: d.h90 });
 const CHAIR_SIDE: Record<Rot, string> = { 0: "아래", 90: "왼쪽", 180: "위", 270: "오른쪽" };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
