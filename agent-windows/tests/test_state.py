@@ -76,3 +76,21 @@ def test_class_place_in_status_line_and_snapshot_waitlist():
     assert [w.id for w in st.waitlist] == [1, 2]  # 먼저 온 순
     assert "줄선 학생 2명" in status_line(apply_teacher(st, {**t, "status": "PRESENT", "callable": True}))
     assert apply_waitlist(st, []).waitlist == ()
+
+
+def test_waitlist_students_add_to_badge_until_done():
+    from datetime import datetime, timezone
+
+    from catchteacher_agent.state import WaitItem, badge_count
+
+    def w(i):
+        return WaitItem(id=f"w{i}", student_id="10203", phone="01012345678", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+    st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1),))
+    assert icon_spec(st).count == 1
+    st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1),), waitlist=(w(1), w(2)))
+    assert badge_count(st) == 3 and icon_spec(st).count == 3  # 줄 선 학생마다 1씩 올라간다
+    st = ViewState(True, "PRESENT", "FREE", True, waitlist=(w(1),), seen_missed=frozenset({"x"}))
+    assert icon_spec(st).count == 1  # 호출 탭을 봐도 '연락함' 전에는 안 빠진다
+    st = ViewState(True, "PRESENT", "FREE", True, waitlist=())
+    assert icon_spec(st).count == 0  # 연락함 뒤에는 사라진다

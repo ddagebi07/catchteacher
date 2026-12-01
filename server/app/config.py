@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     IDLE_AWAY_S: int = 900
     ESCALATION_STEP_S: int = 30  # 교사 PC에서 이 시간 동안 확인이 없으면 교무실 화면+음성(사용자 지시 2026-12-01, 20→30초)
     # 수업 시작 몇 분 전에 교사 PC 앱 팝업으로 장소를 알린다(0이면 끔).
+    LUNCH_ASK_AFTER_MIN: int = Field(5, ge=0, le=60)  # 점심에 PC를 이만큼 쓰면 호출 허용을 묻는다(0이면 끔)
     CLASS_NOTICE_LEAD_MIN: int = Field(3, ge=0, le=30)
     CALL_TTL_S: int = 120  # 호출 만료(사용자 지시 2026-12-01, 3분→2분)
     CALL_COOLDOWN_S: int = 180

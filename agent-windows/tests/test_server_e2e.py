@@ -133,6 +133,16 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
         mine = [c for c in b.api.snapshot()["calls"] if c["id"] == alerts[1].id]
         assert mine[0]["status"] == "ACCEPTED_LATER" and mine[0]["later_minutes"] == 12 and not errors
 
+        # '어려움'을 고르면 상태가 방해금지로 바뀐다
+        r = k.post("/api/calls", json={"teacher_id": teacher_id, "category": "etc",
+                                       "auth": {"method": "manual", "student_id": "10206"}})
+        assert r.status_code in (200, 201), r.text
+        assert wait_until(lambda: len(alerts) == 3)
+        b.respond(alerts[2].id, "decline")
+        assert wait_until(lambda: b.state.call_mode == "DND" and not b.state.callable)
+        b.set_mode("present")
+        assert wait_until(lambda: b.state.call_mode == "FREE" and b.state.callable)
+
         # 미리 줄서기: 복도에서 남기면 PC 목록에 뜨고, '연락함'을 누르면 서버에서 지워진다
         r = k.post("/api/waitlist", json={"teacher_id": teacher_id, "student_id": "10204", "phone": "010-1234-5678"})
         assert r.status_code == 201, r.text

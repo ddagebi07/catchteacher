@@ -109,6 +109,24 @@ def class_places(db: Session, ctx: Context) -> dict[int, str]:
     return {tid: place for tid, place in rows if place}
 
 
+def after_class_ids(db: Session, ctx: Context) -> set[int]:
+    """쉬는 시간이고 바로 앞 교시가 수업이면, 그 수업에 들어갔던 교사 id(사용자 지시 2026-12-01).
+    아직 교무실로 돌아오지 않았을 수 있어 복도 단말에서 호출 전에 한 번 더 안내한다."""
+    if ctx.period is None or ctx.period.kind != "break":
+        return set()
+    before = [p for p in periods_of(db, ctx.weekday) if p.start_time < ctx.period.start_time]
+    prev = before[-1] if before else None
+    if prev is None or prev.kind != "class":
+        return set()
+    return set(
+        db.scalars(
+            select(TimetableEntry.teacher_id).where(
+                TimetableEntry.weekday == ctx.weekday, TimetableEntry.period_no == prev.period_no
+            )
+        ).all()
+    )
+
+
 def next_boundary(db: Session, now: datetime, work_start: str, work_end: str) -> datetime:
     """now 이후 가장 가까운 경계(UTC). 없으면 그날 23:59:59(서울)."""
     local = now.astimezone(clock.TZ)

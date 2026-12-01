@@ -53,6 +53,7 @@ class ServerBackend(QObject):
     alert = Signal(object)
     closed = Signal(str)
     class_notice = Signal(dict)  # 서버가 보낸 다음 교시 수업 알림
+    lunch_ask = Signal(dict)  # 점심에 PC를 5분 쓰면 서버가 보내는 호출 허용 확인
     busy = Signal(bool)
     error = Signal(str)
     unauthorized = Signal()
@@ -119,6 +120,10 @@ class ServerBackend(QObject):
             if data.get("teacher_id") == self.teacher_id:
                 log.info("수업 알림 %s교시", data.get("period_no"))
                 self.class_notice.emit(data)
+        elif name == "lunch.ask":
+            if data.get("teacher_id") == self.teacher_id:
+                log.info("점심 호출 허용 확인")
+                self.lunch_ask.emit(data)
         elif name == "call.closed":
             self._emit(apply_call(self.state, data))
             self.closed.emit(data["id"])
@@ -171,7 +176,19 @@ class ServerBackend(QObject):
     def respond(self, call_id: str, action: str, minutes: int | None = None) -> None:
         def work():  # noqa: ANN202
             out = self.api.respond(call_id, action, minutes)
-            return lambda st: apply_call(st, out)
+            mode = None
+            if action == "decline":
+                # '어려움'을 고르면 상태도 방해금지로 바꾼다(사용자 지시 2026-12-01). 바꿔 달라는 요청만 보내고 판정은 서버가 한다.
+                try:
+                    mode = self.api.put_call_mode("DND")
+                except ApiError:
+                    log.warning("어려움 뒤 방해금지로 바꾸지 못함")
+
+            def apply(st: ViewState) -> ViewState:
+                st = apply_call(st, out)
+                return apply_teacher(st, mode) if mode else st
+
+            return apply
 
         self._submit(work)
         # 응답 성공 뒤 서버가 call.closed를 보내므로 알림 창은 그때 닫힌다.

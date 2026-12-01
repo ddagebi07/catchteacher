@@ -50,6 +50,7 @@ class PairByNameIn(Strict):
     name: str = Field(min_length=1, max_length=50)
     label: str = Field(default="", max_length=100)
     teacher_id: int | None = None  # 같은 이름이 여럿일 때 고른 선생님
+    client: Literal["agent", "web", "app"] = "agent"  # PC 앱, 휴대폰 웹, 교사 앱
 
 
 class PairOut(BaseModel):
@@ -102,6 +103,8 @@ class TeacherStatusOut(BaseModel):
     note: str = ""
     note_until: datetime | None = None
     class_place: str | None = None
+    # 쉬는 시간이고 바로 앞 교시에 수업이 있었던 선생님(재실이지만 아직 안 돌아오셨을 수 있음)
+    after_class: bool = False
 
 
 # ── 호출 ───────────────────────────────────────────

@@ -33,6 +33,8 @@ export interface TeacherStatus {
   note_until?: string | null;
   /** 수업 중일 때 수업하는 곳(시간표, 예: 1-1). 없으면 null */
   class_place?: string | null;
+  /** 쉬는 시간이고 바로 앞 교시에 수업이 있었던 선생님(재실이지만 아직 안 돌아오셨을 수 있음). 서버가 정한다 */
+  after_class?: boolean;
 }
 
 /** GET/PUT /teacher/presence */

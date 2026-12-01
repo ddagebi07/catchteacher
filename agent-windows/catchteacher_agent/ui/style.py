@@ -27,6 +27,8 @@ def stylesheet() -> str:
 #card {{ background: {c['surface']}; border: 1px solid {c['border-strong']}; border-radius: {px['radius-tile']}px; }}
 #title {{ color: {c['text-strong']}; font-size: {px['text-md']}px; font-weight: 700; }}
 #muted, QLabel[muted="true"] {{ color: {c['text-secondary']}; }}
+QProgressBar#alertProgress {{ background: {c['border']}; border: none; border-radius: 1px; min-height: 3px; max-height: 3px; }}
+QProgressBar#alertProgress::chunk {{ background: {c['primary']}; border-radius: 1px; }}
 #chip {{ background: {c['warning-bg']}; color: {c['warning-fg']}; border-radius: 9px; padding: 1px 8px; font-weight: 600; }}
 #tabs {{ background: {c['surface-raised']}; border-radius: {btn_r + 2}px; }}
 QPushButton[tab="true"] {{ background: transparent; border: none; border-radius: {btn_r}px; padding: 6px 0; font-weight: 600; color: {c['text-secondary']}; }}

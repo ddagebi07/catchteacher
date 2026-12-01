@@ -7,6 +7,7 @@ export class ApiError extends Error {
     message: string,
     public retryAfter?: number,
     public details?: string[],
+    public choices?: { teacher_id: number; name: string; office: string }[],
   ) {
     super(message);
   }
@@ -43,7 +44,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   }
   if (!res.ok) {
     const e = data?.error ?? {};
-    throw new ApiError(res.status, e.code ?? "error", e.message ?? "요청을 처리할 수 없습니다.", e.retry_after, e.details);
+    throw new ApiError(res.status, e.code ?? "error", e.message ?? "요청을 처리할 수 없습니다.", e.retry_after, e.details, e.choices);
   }
   return data as T;
 }

@@ -29,4 +29,3 @@
   .board-calls.n4, .board-calls.n5, .board-calls.n6 { grid-template-columns: 1fr; --cs: 0.5; }
   .board-calls.n7, .board-calls.n8, .board-calls.n9 { grid-template-columns: 1fr 1fr; --cs: 0.4; }
 }
-.board-voice-note { flex: none; font-size: max(11px, 1.5vmin); }
