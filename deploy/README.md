@@ -83,6 +83,23 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
 | 끄기 | `/etc/teachercall/env`에서 `TC_AUTO_UPDATE=false` |
 | 다른 브랜치 따르기 | `/etc/teachercall/env`에서 `TC_AUTO_UPDATE_REF=브랜치이름` |
 
+## 개발 서버 (dev 브랜치)
+
+운영과 완전히 떨어진 시험용 서버다. 새 기능 PR은 먼저 `dev`에 합쳐 여기서 확인하고, 문제가 없으면 `dev`를 `main`에 합쳐 운영에 반영한다.
+
+1. AWS에서 운영과 같은 방법으로 인스턴스를 하나 더 만든다(위 "설치 전에 AWS에서 직접 할 것" 1~4). t4g.micro면 충분하다.
+2. DNS에 개발용 하위 도메인(예: `dev-callt.gcflarchive.co.kr`) A 레코드 → 새 Elastic IP.
+3. 새 인스턴스의 Session Manager에서:
+
+```
+curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/dev/deploy/install.sh \
+  | sudo TC_REF=dev TC_AUTO_UPDATE_REF=dev bash -s -- 개발용도메인
+```
+
+- 이후 `dev`에 커밋이 합쳐지면 10~25분 안에 개발 서버에 반영된다. 운영 서버는 그대로다.
+- DB·설정·페어링 코드는 운영과 따로다. 실제 명단 대신 시험용 명단을 넣는다.
+- NEIS 키는 개발 서버의 `/etc/teachercall/env`에 따로 넣는다(`TC_NEIS_API_KEY=`).
+
 ## 서버 음성(AWS Polly) 켜기
 
 공용 화면 음성 안내를 AWS Polly 신경망 음성으로 바꾼다. 켜지 않거나 실패하면 화면의 브라우저 음성으로 읽는다.
