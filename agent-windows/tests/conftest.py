@@ -30,18 +30,14 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ANN001
 
 
 def pytest_unconfigure(config):  # noqa: ANN001
-    """Qt 객체가 파이썬 종료 때 순서 없이 지워지면 CI에서 가끔 비정상 종료(139)한다. 결과를 다 낸 뒤 Qt를 정리하고 바로 끝낸다."""
+    """Qt 객체가 파이썬 종료 때 순서 없이 지워지면 CI에서 가끔 비정상 종료(139)한다. 결과를 다 낸 뒤 Qt를 건드리지 않고 바로 끝낸다.
+    (여기서 이벤트를 처리하면 Windows에서 접근 위반이 나서 하지 않는다.)"""
     if "PySide6.QtWidgets" not in sys.modules:
         return
-    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication
 
-    app = QApplication.instance()
-    if app is None:
+    if QApplication.instance() is None:
         return
-    for _ in range(3):
-        app.processEvents()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(_exit_status)
