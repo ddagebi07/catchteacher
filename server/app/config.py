@@ -58,16 +58,15 @@ class Settings(BaseSettings):
     ESCALATION_STEP_S: int = 30  # 교사 PC에서 이 시간 동안 확인이 없으면 교무실 화면+음성(사용자 지시 2026-12-01, 20→30초)
     # 수업 시작 몇 분 전에 교사 PC 앱 팝업으로 장소를 알린다(0이면 끔).
     CLASS_NOTICE_LEAD_MIN: int = Field(3, ge=0, le=30)
-    CALL_TTL_S: int = 180
+    CALL_TTL_S: int = 120  # 호출 만료(사용자 지시 2026-12-01, 3분→2분)
     CALL_COOLDOWN_S: int = 180
     CALL_DAILY_LIMIT: int = 10
     # 교무실 공용 화면이 교사·학번을 소리 내어 읽는 조건(사용자 요청 2026-11-30).
     # 음성 시점은 호출이 교무실 화면 단계에 온 때부터 센다(PC 30초 무응답 뒤, PLAN 3.3. PC 앱이 연결돼 있지 않은 선생님은 호출이 오는 즉시). 그 전에는 읽지 않는다.
-    # immediate(기본, 사용자 지시 2026-12-01): 화면에 뜨는 순간 한 번 / unanswered: 화면 단계 뒤 DELAY초 동안 응답이 없으면
-    # 읽는다(REPEAT>1이면 DELAY초마다 다시) / unreachable: 교사 화면이 연결되지 않았을 때만 / off
-    BOARD_TTS_MODE: Literal["unanswered", "immediate", "unreachable", "off"] = "immediate"
-    BOARD_TTS_DELAY_S: int = Field(60, ge=1)
-    BOARD_TTS_REPEAT: int = Field(1, ge=1, le=10)
+    # immediate(기본, 사용자 지시 2026-12-01): 화면에 뜨는 순간 한 번 / unreachable: 교사 화면이 연결되지 않았을 때만 / off
+    # 1분 뒤 다시 읽는 방식(unanswered, DELAY, REPEAT)은 없앴다(사용자 지시 2026-12-01). 옛 설정 파일에 unanswered가
+    # 남아 있어도 서버가 멈추지 않도록 값은 받되 immediate와 같게 본다.
+    BOARD_TTS_MODE: Literal["immediate", "unreachable", "off", "unanswered"] = "immediate"
     # 음성 안내를 만드는 곳(사용자 선택 2026-12-01). browser: 화면의 브라우저 음성 / polly: 서버가 AWS Polly로 만든 음성
     # polly는 EC2 인스턴스 역할에 polly:SynthesizeSpeech 권한이 있어야 한다. 실패하면 화면이 브라우저 음성으로 넘어간다.
     TTS_ENGINE: Literal["browser", "polly"] = "browser"

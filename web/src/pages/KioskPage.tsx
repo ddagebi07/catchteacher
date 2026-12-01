@@ -33,7 +33,6 @@ export function KioskPage() {
   const [step, setStep] = useState<Step>({ k: "home" });
   const stepRef = useRef(step);
   stepRef.current = step;
-  const [officeId, setOfficeId] = useState<number | null>(null);
   // 위쪽 탭: 선생님으로 찾기(기본, 자리 배치도) / 업무로 찾기
   const [find, setFind] = useState<"teacher" | "duty">("teacher");
 
@@ -93,7 +92,8 @@ export function KioskPage() {
 
   if (!snap) return <main className="page muted">불러오는 중…</main>;
   const offices = snap.offices ?? [];
-  const current = officeId ?? snap.home_office_id ?? offices[0]?.id ?? null;
+  // 이 복도 단말이 등록된 교무실만 보인다(교무실 선택란 없음, 사용자 지시 2026-12-01). 다른 교무실은 "업무로 찾기"에서 안내한다.
+  const current = snap.home_office_id ?? offices[0]?.id ?? null;
   const teachers = (snap.teachers ?? []).filter((t) => t.office_id === current);
   const seats = (current != null && snap.layouts?.[String(current)]) || [];
   // 최신 상태로 교사 정보를 갱신해 둔다
@@ -128,15 +128,6 @@ export function KioskPage() {
         <button role="tab" aria-selected={find === "duty"} onClick={() => setFind("duty")}>업무로 찾기</button>
       </div>
       {find === "duty" && <DutyList duties={duties} onPick={pickDuty} />}
-      {find === "teacher" && offices.length > 1 && (
-        <div className="tabs" role="tablist">
-          {offices.map((o) => (
-            <button key={o.id} role="tab" aria-selected={o.id === current} onClick={() => setOfficeId(o.id)}>
-              {o.name}
-            </button>
-          ))}
-        </div>
-      )}
       {find === "teacher" && <SeatMap seats={seats} teachers={teachers} onPick={pick} fill />}
 
       {step.k === "duty" && (

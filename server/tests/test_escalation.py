@@ -99,9 +99,9 @@ def test_board_snapshot_shows_only_calls_at_board_stage(world, bare_client, sett
 
 
 def test_board_tts_counts_from_board_stage(world, bare_client, settings):
+    """음성은 화면 단계에 온 순간 한 번만 나고, 1분 뒤에 다시 울리지 않는다(사용자 지시 2026-12-01)."""
     from tests.test_desk_note_tts import _tick as tts_tick
 
-    settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT = "unanswered", 60, 1
     w = world
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
@@ -110,10 +110,9 @@ def test_board_tts_counts_from_board_stage(world, bare_client, settings):
     assert tts_tick(settings) == 0  # 아직 PC 단계: 교무실에서 읽지 않음
     clock.advance(seconds=1)
     assert _tick(settings) == 1  # 화면 단계
-    clock.advance(seconds=59)
-    assert tts_tick(settings) == 0
-    clock.advance(seconds=1)
     assert tts_tick(settings) == 1
+    clock.advance(seconds=120)
+    assert tts_tick(settings) == 0
     _drain(aloop, asub)
 
 
