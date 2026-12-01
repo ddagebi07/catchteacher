@@ -25,6 +25,7 @@ from app.schemas import (
     MeOut,
     OfficeRef,
     Ok,
+    PairByNameIn,
     PairIn,
     PairOut,
     PublicKeyOut,
@@ -64,6 +65,31 @@ def pair(
     if body.client == "web":
         set_device_cookie(response, issued.token, settings.DEVICE_COOKIE_DAYS * 86400)
         return PairOut(device_kind=issued.device.kind)  # type: ignore[arg-type]
+    return PairOut(device_kind=issued.device.kind, token=issued.token)  # type: ignore[arg-type]
+
+
+@router.post("/devices/pair-by-name", response_model=PairOut, summary="선생님 이름으로 PC 앱 등록")
+def pair_by_name(
+    body: PairByNameIn,
+    request: Request,
+    db: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> PairOut:
+    """내부 전용 앱이라 이름만으로 등록한다(사용자 지시 2026-12-01). 틀린 시도는 코드 등록과 같은 속도 제한을 쓴다."""
+    if not settings.NAME_PAIRING:
+        raise ApiError(404, "not_found", "이 방법은 지금 쓸 수 없습니다. 관리자에게 등록 코드를 받아 주세요.")
+    reject_foreign_origin(request, settings)
+    ip = client_ip(request, settings)
+    wait = limiter.retry_after("pair_fail", ip, settings.RL_PAIR_FAIL_PER_IP, settings.RL_PAIR_FAIL_WINDOW_S)
+    if wait is not None:
+        raise ApiError(429, "rate_limited", "시도가 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
+    try:
+        issued = device_service.pair_teacher_agent_by_name(db, body.name, body.label, body.teacher_id)
+    except ApiError as e:
+        if e.code == "unknown_teacher":
+            limiter.hit("pair_fail", ip)
+        raise
+    db.commit()
     return PairOut(device_kind=issued.device.kind, token=issued.token)  # type: ignore[arg-type]
 
 

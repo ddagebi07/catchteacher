@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QVBoxLayout
 
 from catchteacher_agent import APP_NAME
 from catchteacher_agent.client import ApiClient, ApiError, normalize_server
@@ -36,12 +36,19 @@ def clean_code(text: str) -> str:
     return "".join(ch for ch in text.upper() if ch.isalnum())
 
 
-def register(server_url: str, code: str) -> Registration:
-    """네트워크 작업(작업 스레드에서 부른다). 실패하면 ApiError."""
+def has_hangul(text: str) -> bool:
+    return any("\uac00" <= ch <= "\ud7a3" or "\u3131" <= ch <= "\u318e" for ch in text)
+
+
+def register(server_url: str, text: str, teacher_id: int | None = None) -> Registration:
+    """네트워크 작업(작업 스레드에서 부른다). 한글이 있으면 선생님 이름, 아니면 관리자가 준 8자리 코드로 등록한다. 실패하면 ApiError."""
     server_url = normalize_server(server_url)
     api = ApiClient(server_url)
     try:
-        res = api.pair(code, device_label())
+        if has_hangul(text):
+            res = api.pair_by_name(text, device_label(), teacher_id)
+        else:
+            res = api.pair(text, device_label())
     finally:
         api.close()
     authed = ApiClient(server_url, res.token)
@@ -55,6 +62,7 @@ def register(server_url: str, code: str) -> Registration:
 
 class PairDialog(QDialog):
     _finished = Signal(object, object)  # (Registration, 오류 메시지)
+    _choose = Signal(list)  # 같은 이름의 선생님이 여럿일 때 고를 목록
 
     def __init__(self, server_url: str, notice: str = "") -> None:
         super().__init__(None, Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
@@ -62,6 +70,7 @@ class PairDialog(QDialog):
         self.setFixedWidth(380)
         self.result_reg: Registration | None = None
         self._finished.connect(self._on_finished)
+        self._choose.connect(self._on_choose)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -78,16 +87,16 @@ class PairDialog(QDialog):
             n.setWordWrap(True)
             v.addWidget(n)
         how = label(
-            "관리자(교무실 담당)에게 받은 8자리 코드를 아래에 넣고 '연결'을 눌러 주세요. "
-            "코드가 없으면 관리자에게 '선생님 PC용 코드'를 부탁하세요.",
+            "선생님 이름을 한글로 넣고 '연결'을 눌러 주세요. "
+            "(관리자에게 받은 8자리 코드도 쓸 수 있어요.)",
             muted=True,
         )
         how.setWordWrap(True)
         v.addWidget(how)
         self.code = QLineEdit()
         self.code.setObjectName("codeInput")
-        self.code.setPlaceholderText("예: AB2C3D4E")
-        self.code.setMaxLength(12)
+        self.code.setPlaceholderText("예: 홍길동")
+        self.code.setMaxLength(30)
         self.code.setMinimumHeight(48)
         self.code.textEdited.connect(self._on_edit)
         self.code.returnPressed.connect(self._submit)
@@ -117,18 +126,26 @@ class PairDialog(QDialog):
         self.server.setVisible(not self.server.isVisible())
 
     def _on_edit(self, text: str) -> None:
-        cleaned = clean_code(text)
-        if cleaned != text:
-            self.code.setText(cleaned)
-        self.ok.setEnabled(len(cleaned) == CODE_LEN)
+        if not has_hangul(text):  # 코드 모양이면 공백·기호를 없앤다
+            cleaned = clean_code(text)
+            if cleaned != text:
+                self.code.setText(cleaned)
+        self.ok.setEnabled(self._ready())
         self.status.setText("")
         self.status.setObjectName("")
         self.status.style().polish(self.status)
 
+    def _ready(self) -> bool:
+        text = self.code.text().strip()
+        return len(text) >= 2 if has_hangul(text) else len(clean_code(text)) == CODE_LEN
+
     def _submit(self) -> None:
-        code = clean_code(self.code.text())
-        if len(code) != CODE_LEN or not self.ok.isEnabled():
+        if not self._ready() or not self.ok.isEnabled():
             return
+        self._start(None)
+
+    def _start(self, teacher_id: int | None) -> None:
+        text = self.code.text().strip()
         self.ok.setEnabled(False)
         self.code.setEnabled(False)
         self.status.setText("연결하는 중이에요. 잠시만 기다려 주세요…")
@@ -136,9 +153,12 @@ class PairDialog(QDialog):
 
         def work() -> None:
             try:
-                self._finished.emit(register(server, code), None)
+                self._finished.emit(register(server, text, teacher_id), None)
             except ApiError as e:
-                self._finished.emit(None, e.message)
+                if e.code == "ambiguous_name" and e.extra.get("choices"):
+                    self._choose.emit(e.extra["choices"])
+                else:
+                    self._finished.emit(None, e.message)
 
         threading.Thread(target=work, name="pair", daemon=True).start()
 
@@ -147,10 +167,21 @@ class PairDialog(QDialog):
             self.result_reg = reg
             self.accept()
             return
-        self.status.setText(err or "연결하지 못했어요. 코드를 다시 확인해 주세요.")
+        self.status.setText(err or "연결하지 못했어요. 이름이나 코드를 다시 확인해 주세요.")
         self.status.setObjectName("error")
         self.status.style().polish(self.status)
         self.code.setEnabled(True)
         self.code.selectAll()
         self.code.setFocus()
-        self.ok.setEnabled(len(clean_code(self.code.text())) == CODE_LEN)
+        self.ok.setEnabled(self._ready())
+
+    def _on_choose(self, choices: list) -> None:
+        """같은 이름의 선생님이 여럿이면 교무실과 함께 보여 주고 고르게 한다."""
+        names = [f"{c.get('name', '')} ({c.get('office', '')})" for c in choices]
+        picked, ok = QInputDialog.getItem(self, APP_NAME, "같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.", names, 0, False)
+        self.code.setEnabled(True)
+        if not ok:
+            self.status.setText("")
+            self.ok.setEnabled(self._ready())
+            return
+        self._start(int(choices[names.index(picked)]["teacher_id"]))

@@ -290,6 +290,9 @@ class TrayApp:
         if not win_signals.autostart_supported() or not self.settings.autostart:
             return
         try:
+            removed = win_signals.cleanup_legacy_startup()  # 옛 빌드의 시작 항목이 남아 두 번 뜨는 것을 막는다
+            if removed:
+                log.info("옛 시작 항목 정리: %s", ", ".join(removed))
             win_signals.set_autostart(True, self._exe_for_autostart())
         except OSError as e:
             log.warning("자동 시작 등록 실패: %s", e)

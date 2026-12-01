@@ -18,9 +18,10 @@ USER_AGENT = f"CatchTeacher-Agent/{VERSION} (Windows; {platform.release()})"
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, extra: dict | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+        self.extra = extra or {}  # 예: 이름이 겹칠 때 {"choices": [...]}
 
     @property
     def unauthorized(self) -> bool:
@@ -40,9 +41,10 @@ def _raise_for(resp: httpx.Response) -> None:
     try:
         err = resp.json().get("error", {})
         code, message = err.get("code", "error"), err.get("message") or "요청이 실패했습니다."
+        extra = {k: v for k, v in err.items() if k not in ("code", "message", "retry_after")}
     except ValueError:
-        code, message = "error", f"잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요. ({resp.status_code})"
-    raise ApiError(resp.status_code, code, message)
+        code, message, extra = "error", f"잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요. ({resp.status_code})", {}
+    raise ApiError(resp.status_code, code, message, extra)
 
 
 def _network_error(e: httpx.HTTPError) -> ApiError:
@@ -80,6 +82,16 @@ class ApiClient:
         out = self._req("POST", "/devices/pair", {"code": code, "label": label[:100], "client": "agent"})
         if out.get("device_kind") != "teacher_agent" or not out.get("token"):
             raise ApiError(400, "wrong_code", "선생님 PC용 코드가 아니에요. 관리자에게 '선생님 PC용 코드'를 다시 받아 주세요.")
+        return PairResult(out["device_kind"], out["token"])
+
+    def pair_by_name(self, name: str, label: str, teacher_id: int | None = None) -> PairResult:
+        """이름으로 등록(내부 전용 앱, 사용자 지시 2026-12-01). 이름이 겹치면 ApiError(code=ambiguous_name, extra['choices'])."""
+        body: dict = {"name": name.strip(), "label": label[:100]}
+        if teacher_id is not None:
+            body["teacher_id"] = teacher_id
+        out = self._req("POST", "/devices/pair-by-name", body)
+        if out.get("device_kind") != "teacher_agent" or not out.get("token"):
+            raise ApiError(400, "wrong_code", "등록하지 못했어요. 이름을 다시 확인해 주세요.")
         return PairResult(out["device_kind"], out["token"])
 
     def me(self) -> dict:

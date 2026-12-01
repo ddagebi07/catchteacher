@@ -249,7 +249,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 
 ### 4.3 교사와 장비 등록
 - 관리자 CLI가 8자리 1회용 코드(24시간)를 만든다. 혼동 문자(0,O,1,I) 제외.
-- 노트북 첫 실행 때 코드를 입력한다.
+- 노트북 첫 실행 때 선생님 이름을 한글로 입력하면 명단의 그 교사로 등록한다(사용자 지시 2026-12-01: 내부 전용 앱이라 유출 우려가 낮다고 보고 이름만으로 허용). `POST /devices/pair-by-name`은 활성 교사 중 공백을 뺀 이름이 같은 사람을 찾고, 없으면 404 `unknown_teacher`, 여럿이면 409 `ambiguous_name`(+`choices`)으로 고르게 한다. 틀린 시도는 코드 등록과 같은 IP 한도(4.4)를 쓰고, `TC_NAME_PAIRING=0`이면 끈다. 관리자가 준 8자리 코드도 계속 쓸 수 있다. 같은 교사로 다시 등록하면 이전 PC는 폐기된다.
 - 휴대폰: 트레이 메뉴 "휴대폰 등록"이 10분짜리 1회용 코드를 발급해 QR과 문자로 보여 준다. 교사 앱에는 문자 코드를 입력하고 `client=app`으로 `teacher_app` 토큰을 받는다. 웹은 `teacher_web` 쿠키를 받는다.
 - 모니터·복도 단말기·현황판: 장비별 코드로 등록한다.
 
@@ -274,6 +274,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | POST /students/register | 미인증 | `{student_id, shared}` → 쿠키 |
 | POST /students/unregister | student | 현재 기기 폐기, 쿠키 삭제 |
 | POST /devices/pair | 미인증 | `{code, label, client}` → `{device_kind, token?}` 웹은 쿠키, 앱·장비는 토큰 |
+| POST /devices/pair-by-name | 미인증 | 교사 PC 전용 `{name, label, teacher_id?}` → `{device_kind:"teacher_agent", token}`. 이름이 겹치면 409 `ambiguous_name`과 `choices:[{teacher_id,name,office}]` |
 | GET /me | 모든 기기 | 역할과 연결 대상 |
 | GET /offices | 등록 기기 | 교무실 목록 |
 | GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, call_mode, callable}]` |
@@ -439,7 +440,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 ### 7.3 배포
 - "시간표 설정 열기"는 트레이 앱이 휴대폰 등록과 같은 API로 1회용 코드를 발급해 `/teacher/schedule`을 브라우저로 연다. 코드는 URL fragment로 전달하고 한 번 쓰면 폐기한다.
 - 토큰은 keyring(Windows 자격 증명 관리자). 설정 파일은 `%APPDATA%\TeacherCall`.
-- 중복 실행 방지 mutex. 자동 실행은 HKCU Run 키.
+- 중복 실행 방지 잠금. 더 높은 빌드 번호가 나중에 켜지면 낮은 번호(번호를 안 남긴 옛 시험판 포함)를 끝내고 넘겨받고, 같거나 낮은 번호가 나중에 켜지면 물러난다(`agent.build`에 번호를 적는다). 자동 실행은 HKCU Run 키 하나이고 기본 켬이다. 켤 때마다 현재 exe 경로로 맞추고, 다른 이름의 옛 Run 값과 시작프로그램 폴더의 옛 바로 가기는 지운다.
 - `build.ps1`과 GitHub Actions(Windows 실행기): Nuitka로 컴파일한 exe. 서명 없는 exe는 SmartScreen이나 백신이 막을 수 있다. 시범 노트북 1대에서 먼저 확인한다. 보안 기능을 끄는 방식으로 해결하지 않는다.
 - 자동 업데이트(사용자 지시 2026-12-01): main 병합 때 GitHub Actions가 빌드 번호(실행 번호)를 넣은 exe를 GitHub Release(`agent-b<번호>`)로 올리고, 서버가 10분마다(`deploy/fetch-agent.sh`) SHA-256을 확인해 받아 둔다. PC는 시작 20초 뒤와 1시간마다 서버 `GET /api/agent/latest`를 보고 새 빌드면 `GET /api/agent/download`로 받아(해시 확인) `%APPDATA%\TeacherCall\update`에 둔다. 호출이 없고 팝업이 닫혀 있고 PC를 10분 안 썼을 때, 아니면 다음 시작 때 `CatchTeacher.exe`를 `.old`로 바꾸고 새 파일을 그 자리에 둔 뒤 다시 띄운다. 설정에서 끌 수 있다. 개발 실행(빌드 0)은 하지 않는다. 교사 PC는 이 서버에만 닿으면 된다.
 - Windows 전용 호출은 `win_signals.py`(와 그것을 쓰는 창 코드)에 모으고, 나머지는 Linux에서도 테스트되게 한다.

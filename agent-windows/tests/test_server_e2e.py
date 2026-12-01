@@ -156,3 +156,14 @@ def test_wrong_code_message(server):
     with pytest.raises(ApiError) as e:
         register(server["base"], "ABCDEFGH")
     assert e.value.code == "invalid_code"
+
+
+def test_register_by_korean_name(server):
+    from catchteacher_agent.client import ApiError
+    from catchteacher_agent.ui.pair_dialog import register
+
+    reg = register(server["base"], "예시교사2")
+    assert reg.teacher_name == "예시교사2" and reg.token
+    with pytest.raises(ApiError) as e:
+        register(server["base"], "없는선생님")
+    assert e.value.code == "unknown_teacher"

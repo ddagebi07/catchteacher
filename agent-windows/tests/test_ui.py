@@ -233,3 +233,19 @@ def test_ensure_autostart_registers_when_on_and_skips_when_off(qapp, monkeypatch
         t.popup.deleteLater()
         t.alert.deleteLater()
         t.notice.deleteLater()
+
+
+def test_pair_dialog_accepts_korean_name_or_code(qapp):
+    from catchteacher_agent.ui.pair_dialog import PairDialog
+
+    d = PairDialog("https://x.kr")
+    d.code.setText("홍")
+    d._on_edit("홍")
+    assert not d.ok.isEnabled()  # 한 글자는 이름으로 보지 않는다
+    d.code.setText("홍길동")
+    d._on_edit("홍길동")
+    assert d.ok.isEnabled() and d.code.text() == "홍길동"  # 한글은 그대로 둔다
+    d.code.setText("ab2c 3d4e")
+    d._on_edit("ab2c 3d4e")
+    assert d.code.text() == "AB2C3D4E" and d.ok.isEnabled()
+    d.deleteLater()
