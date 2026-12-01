@@ -28,14 +28,14 @@ def _board(w):
     return _listen("board", device_id=w["board_dev"].id, teacher_id=None, office_id=w["office"].id)
 
 
-def test_pc_first_then_board_after_45s(world, bare_client, settings):
+def test_pc_first_then_board_after_20s(world, bare_client, settings):
     w = world
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
     bloop, bsub = _board(w)
     cid = call(bare_client, w).json()["id"]
     assert _deliveries(w, cid) == [("laptop", "sent")]
-    clock.advance(seconds=44)
+    clock.advance(seconds=19)
     assert _tick(settings) == 0
     clock.advance(seconds=1)
     assert _tick(settings) == 1
@@ -106,7 +106,7 @@ def test_board_tts_counts_from_board_stage(world, bare_client, settings):
     present(bare_client, w["teacher1"])
     aloop, asub = _agent(w)
     call(bare_client, w)
-    clock.advance(seconds=44)
+    clock.advance(seconds=19)
     assert tts_tick(settings) == 0  # 아직 PC 단계: 교무실에서 읽지 않음
     clock.advance(seconds=1)
     assert _tick(settings) == 1  # 화면 단계
@@ -114,4 +114,41 @@ def test_board_tts_counts_from_board_stage(world, bare_client, settings):
     assert tts_tick(settings) == 0
     clock.advance(seconds=1)
     assert tts_tick(settings) == 1
+    _drain(aloop, asub)
+
+
+def test_default_pc_then_board_with_tts_together_after_20s(world, bare_client, settings):
+    """사용자 지시: PC 앱에 뜬 호출을 20초 동안 확인하지 않으면 교무실 화면에 TTS와 함께 뜬다(기본 설정)."""
+    from tests.test_desk_note_tts import _tick as tts_tick
+
+    assert (settings.ESCALATION_STEP_S, settings.BOARD_TTS_MODE) == (20, "immediate")
+    w = world
+    present(bare_client, w["teacher1"])
+    aloop, asub = _agent(w)
+    bloop, bsub = _board(w)
+    call(bare_client, w)
+    clock.advance(seconds=19)
+    assert _tick(settings) == 0 and tts_tick(settings) == 0  # PC만. 화면도 음성도 아직
+    clock.advance(seconds=1)
+    assert _tick(settings) == 1  # 화면 단계
+    assert tts_tick(settings) == 1  # 화면에 뜨는 그 순간 음성
+    clock.advance(seconds=300)
+    assert tts_tick(settings) == 0  # 한 번만
+    assert _drain(bloop, bsub) == ["call.alert", "call.announce"]  # 화면에는 알림 다음에 음성, 그 전에는 아무것도 없었다
+    _drain(aloop, asub)
+
+
+def test_answer_within_20s_means_no_tts(world, bare_client, settings):
+    from tests.test_desk_note_tts import _tick as tts_tick
+
+    w = world
+    present(bare_client, w["teacher1"])
+    aloop, asub = _agent(w)
+    bloop, bsub = _board(w)
+    cid = call(bare_client, w).json()["id"]
+    clock.advance(seconds=10)
+    bare_client.post(f"/api/calls/{cid}/respond", json={"action": "now"}, headers=w["teacher1"])
+    clock.advance(seconds=60)
+    assert _tick(settings) == 0 and tts_tick(settings) == 0
+    assert _drain(bloop, bsub) == ["call.closed"]
     _drain(aloop, asub)
