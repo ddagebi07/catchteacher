@@ -63,3 +63,10 @@
 .name-matcher table { border-collapse: collapse; width: 100%; }
 .name-matcher th, .name-matcher td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .name-matcher td .input { width: 100%; }
+/* 업무 목록 */
+.duty-row { display: grid; grid-template-columns: 140px 1fr 2fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.duty-row:last-of-type { border-bottom: none; }
+.duty-teachers { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.duty-teachers select.input { flex: 0 1 180px; }
+.duty-chip { border: 0; cursor: pointer; font: inherit; }
+@media (max-width: 900px) { .duty-row { grid-template-columns: 1fr 1fr; } }

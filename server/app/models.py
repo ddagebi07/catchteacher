@@ -62,6 +62,8 @@ class Office(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(50), unique=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 위치 안내(예: "2층"). 키오스크 '업무로 찾기'에서 'O교무실(2층)의 OOOT께 방문하세요'에 쓴다(2026-12-01).
+    location: Mapped[str | None] = mapped_column(String(50), default=None)
 
 
 class Teacher(Base):
@@ -360,3 +362,20 @@ class WaitlistEntry(Base):
     phone: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     origin_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), default=None)
+
+
+class Duty(Base):
+    """주요 업무(사용자 지시 2026-12-01). 관리자가 분류·업무·담당 선생님을 정하고, 키오스크 '업무로 찾기'에 보인다."""
+
+    __tablename__ = "duties"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(String(100))
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DutyTeacher(Base):
+    __tablename__ = "duty_teachers"
+    duty_id: Mapped[int] = mapped_column(ForeignKey("duties.id", ondelete="CASCADE"), primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"), primary_key=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)

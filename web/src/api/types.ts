@@ -15,7 +15,10 @@ export interface Me {
   can_admin?: boolean;
 }
 
-export interface Office { id: number; name: string }
+export interface Office { id: number; name: string; location?: string | null }
+
+/** 주요 업무(키오스크 '업무로 찾기') */
+export interface Duty { id: number; category: string; name: string; teacher_ids: number[] }
 
 export interface TeacherStatus {
   id: number;
@@ -72,6 +75,7 @@ export interface Snapshot {
   offices?: Office[];
   teachers?: TeacherStatus[];
   layouts?: Record<string, Seat[]>;
+  duties?: Duty[];
   calls: CallInfo[];
   // board
   office?: Office | null;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
+import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type Duty, type Office, type TeacherStatus } from "../api/types";
 import { ConnBanner, Sheet, clockText, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
@@ -22,13 +22,17 @@ type Step =
   | { k: "result"; t: TeacherStatus; call: CallInfo }
   // 미리 줄서기(사용자 지시 2026-12-01): 호출을 받을 수 없는 선생님께 학번·전화번호를 남긴다
   | { k: "queue"; t: TeacherStatus }
-  | { k: "queued"; t: TeacherStatus };
+  | { k: "queued"; t: TeacherStatus }
+  // 업무로 찾기(사용자 지시 2026-12-01): 담당 선생님이 여럿이거나 다른 교무실에 계실 때
+  | { k: "duty"; duty: Duty };
 
 export function KioskPage() {
   const [step, setStep] = useState<Step>({ k: "home" });
   const stepRef = useRef(step);
   stepRef.current = step;
   const [officeId, setOfficeId] = useState<number | null>(null);
+  // 위쪽 탭: 선생님으로 찾기(기본, 자리 배치도) / 업무로 찾기
+  const [find, setFind] = useState<"teacher" | "duty">("teacher");
 
   // 이 단말기에서 만든 대기 호출(대기 창을 닫은 뒤에도 결과를 보여 주려고 기억한다)
   const myCalls = useRef(new Map<string, TeacherStatus>());
@@ -51,7 +55,9 @@ export function KioskPage() {
     window.addEventListener("keydown", touch);
     const t = window.setInterval(() => {
       const s = stepRef.current;
-      if (s.k !== "home" && s.k !== "waiting" && s.k !== "result" && s.k !== "queued" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
+      const idle = Date.now() - lastTouch.current > IDLE_RESET_MS;
+      if (s.k !== "home" && s.k !== "waiting" && s.k !== "result" && s.k !== "queued" && idle) setStep({ k: "home" });
+      if (s.k === "home" && idle) setFind("teacher");
     }, 1000);
     return () => {
       window.removeEventListener("pointerdown", touch);
@@ -95,15 +101,28 @@ export function KioskPage() {
     setStep(f.callable ? { k: "category", t: f } : { k: "unavailable", t: f });
   };
 
+  const home = snap.home_office_id ?? current;
+  const duties = snap.duties ?? [];
+  const pickDuty = (d: Duty) => {
+    const ts = d.teacher_ids.map((id) => (snap.teachers ?? []).find((t) => t.id === id)).filter((t): t is TeacherStatus => !!t);
+    if (ts.length === 1 && ts[0].office_id === home) pick(ts[0]);
+    else setStep({ k: "duty", duty: d });
+  };
+
   return (
     <main className="page wide kiosk">
       <div className="topbar">
         <h1>선생님 호출</h1>
-        <p className="muted kiosk-hint">만날 선생님을 누르세요.</p>
+        <p className="muted kiosk-hint">{find === "teacher" ? "만날 선생님을 누르세요." : "볼일을 고르세요."}</p>
         <Clock />
       </div>
       <ConnBanner conn={conn} />
-      {offices.length > 1 && (
+      <div className="kiosk-mode" role="tablist" aria-label="찾는 방법">
+        <button role="tab" aria-selected={find === "teacher"} onClick={() => setFind("teacher")}>선생님으로 찾기</button>
+        <button role="tab" aria-selected={find === "duty"} onClick={() => setFind("duty")}>업무로 찾기</button>
+      </div>
+      {find === "duty" && <DutyList duties={duties} onPick={pickDuty} />}
+      {find === "teacher" && offices.length > 1 && (
         <div className="tabs" role="tablist">
           {offices.map((o) => (
             <button key={o.id} role="tab" aria-selected={o.id === current} onClick={() => setOfficeId(o.id)}>
@@ -112,14 +131,86 @@ export function KioskPage() {
           ))}
         </div>
       )}
-      <SeatMap seats={seats} teachers={teachers} onPick={pick} fill />
+      {find === "teacher" && <SeatMap seats={seats} teachers={teachers} onPick={pick} fill />}
 
-      {step.k !== "home" && (
+      {step.k === "duty" && (
+        <Sheet onClose={() => setStep({ k: "home" })}>
+          <DutySheet duty={step.duty} teachers={snap.teachers ?? []} offices={offices} home={home} pick={pick} close={() => setStep({ k: "home" })} />
+        </Sheet>
+      )}
+      {step.k !== "home" && step.k !== "duty" && (
         <Sheet onClose={() => setStep({ k: "home" })}>
           <KioskSheet step={step} setStep={setStep} fresh={fresh} />
         </Sheet>
       )}
     </main>
+  );
+}
+
+/** 업무로 찾기: 분류별 업무 버튼. 남은 공간 안에서 스크롤한다. */
+function DutyList({ duties, onPick }: { duties: Duty[]; onPick: (d: Duty) => void }) {
+  if (duties.length === 0) {
+    return <div className="kiosk-duties"><p className="muted">아직 등록된 업무가 없어요. '선생님으로 찾기'를 눌러 주세요.</p></div>;
+  }
+  const groups: [string, Duty[]][] = [];
+  for (const d of duties) {
+    const g = groups.find(([c]) => c === d.category);
+    if (g) g[1].push(d);
+    else groups.push([d.category, [d]]);
+  }
+  return (
+    <div className="kiosk-duties">
+      {groups.map(([cat, ds]) => (
+        <section key={cat} className="kiosk-duty-group" aria-label={cat}>
+          <h2>{cat}</h2>
+          <div className="kiosk-duty-grid">
+            {ds.map((d) => (
+              <button key={d.id} className="btn kiosk-duty" onClick={() => onPick(d)}>{d.name}</button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** 업무의 담당 선생님: 이 교무실이면 누르면 호출 화면, 다른 교무실이면 찾아가는 곳을 알려 준다. */
+function DutySheet({ duty, teachers, offices, home, pick, close }: {
+  duty: Duty;
+  teachers: TeacherStatus[];
+  offices: Office[];
+  home: number | null;
+  pick: (t: TeacherStatus) => void;
+  close: () => void;
+}) {
+  const ts = duty.teacher_ids.map((id) => teachers.find((t) => t.id === id)).filter((t): t is TeacherStatus => !!t);
+  const where = (t: TeacherStatus) => {
+    const o = offices.find((x) => x.id === t.office_id);
+    return o ? `${o.name}${o.location ? `(${o.location})` : ""}` : "교무실";
+  };
+  return (
+    <div className="stack">
+      <div className="row kiosk-sheet-head">
+        <h2>{duty.name}</h2>
+        <span className="muted">{duty.category}</span>
+      </div>
+      {ts.length === 0 && <div className="kiosk-big tone-neutral">담당 선생님이 아직 정해지지 않았어요. 교무실에 문의해 주세요.</div>}
+      {ts.length > 1 && <p className="muted">담당 선생님이 {ts.length}분이에요. 만날 선생님을 고르세요.</p>}
+      {ts.map((t) =>
+        t.office_id === home ? (
+          <button key={t.id} className="btn kiosk-duty-teacher" onClick={() => pick(t)}>
+            <b>{tName(t.name)}</b>
+            <StatusBadge t={t} />
+          </button>
+        ) : (
+          <div key={t.id} className="kiosk-big tone-primary kiosk-visit" role="status">
+            <div>{where(t)}의 {tName(t.name)}께 방문하세요</div>
+            <StatusBadge t={t} />
+          </div>
+        ),
+      )}
+      <button className="btn block" onClick={close}>처음으로</button>
+    </div>
   );
 }
 
@@ -133,7 +224,7 @@ function KioskSheet({
   setStep,
   fresh,
 }: {
-  step: Exclude<Step, { k: "home" }>;
+  step: Exclude<Step, { k: "home" } | { k: "duty" }>;
   setStep: (s: Step) => void;
   fresh: (t: TeacherStatus) => TeacherStatus;
 }) {

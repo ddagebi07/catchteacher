@@ -31,6 +31,7 @@ class OfficeRow(BaseModel):
     id: int
     name: str
     active: bool
+    location: str | None = None
     teacher_count: int
 
 
@@ -55,6 +56,7 @@ class OfficeCreate(Strict):
 class OfficePatch(Strict):
     name: str | None = Field(default=None, min_length=1, max_length=50)
     active: bool | None = None
+    location: str | None = Field(default=None, max_length=50, description="위치 안내(예: 2층). 빈 글이면 지운다")
 
 
 class TeacherCreate(Strict):
@@ -86,7 +88,7 @@ def roster(db: Session) -> RosterOut:
     offices = db.scalars(select(Office).order_by(Office.active.desc(), Office.name)).all()
     teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
     return RosterOut(
-        offices=[OfficeRow(id=o.id, name=o.name, active=o.active, teacher_count=counts.get(o.id, 0)) for o in offices],
+        offices=[OfficeRow(id=o.id, name=o.name, active=o.active, location=o.location, teacher_count=counts.get(o.id, 0)) for o in offices],
         teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active, is_admin=t.is_admin,
                             timetable_name=t.timetable_name) for t in teachers],
     )
@@ -172,6 +174,8 @@ def patch_office(
             raise ApiError(409, "office_not_empty", f"선생님 {n}명이 있습니다. 먼저 다른 교무실로 옮기거나 끄세요.")
     if body.active is not None:
         o.active = body.active
+    if body.location is not None:
+        o.location = " ".join(body.location.split()) or None
     db.flush()
     audit.record(db, "office.changed", f"office:{o.id}", body.model_dump(exclude_none=True, exclude={"name"}),
                  auth.device.id)

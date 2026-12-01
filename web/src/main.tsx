@@ -10,6 +10,7 @@ import { AdminLayoutPage } from "./pages/AdminLayoutPage";
 import { AdminRosterPage } from "./pages/AdminRosterPage";
 import { AdminDevicesPage } from "./pages/AdminDevicesPage";
 import { AdminSchedulePage } from "./pages/AdminSchedulePage";
+import { AdminDutiesPage } from "./pages/AdminDutiesPage";
 import { BoardPage } from "./pages/BoardPage";
 import { KioskPage } from "./pages/KioskPage";
 import { TeacherPage } from "./pages/TeacherPage";
@@ -73,6 +74,7 @@ function App() {
       <Route path="/admin" element={<AdminGate>{() => <AdminLayoutPage />}</AdminGate>} />
       <Route path="/admin/roster" element={<AdminGate>{() => <AdminRosterPage />}</AdminGate>} />
       <Route path="/admin/schedule" element={<AdminGate>{() => <AdminSchedulePage />}</AdminGate>} />
+      <Route path="/admin/duties" element={<AdminGate>{() => <AdminDutiesPage />}</AdminGate>} />
       <Route path="/admin/devices" element={<AdminGate>{() => <AdminDevicesPage />}</AdminGate>} />
       <Route path="*" element={<Home />} />
     </Routes>

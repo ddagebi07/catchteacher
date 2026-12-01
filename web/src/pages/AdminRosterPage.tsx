@@ -5,7 +5,7 @@ import { tName } from "../components/common";
 import "./admin.css";
 
 // 교무실·선생님 명단 관리(사용자 지시 2026-12-01). 지우지 않고 끄기만 한다(지난 기록 보존).
-interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number }
+interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number; location?: string | null }
 interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean; timetable_name?: string | null }
 interface Roster { offices: OfficeRow[]; teachers: TeacherRow[] }
 type Msg = { tone: "danger" | "success"; text: string } | null;
@@ -48,7 +48,7 @@ export function AdminRosterPage() {
         <section className="card stack" aria-label="교무실">
           <h2>교무실</h2>
           {roster.offices.map((o) => (
-            <OfficeItem key={`${o.id}-${o.name}-${o.active}`} o={o} run={run} />
+            <OfficeItem key={`${o.id}-${o.name}-${o.active}-${o.location ?? ""}`} o={o} run={run} />
           ))}
           <AddOffice run={run} />
         </section>
@@ -82,13 +82,16 @@ type Run = (fn: () => Promise<Roster>, ok: string) => Promise<boolean>;
 
 function OfficeItem({ o, run }: { o: OfficeRow; run: Run }) {
   const [name, setName] = useState(o.name);
-  const changed = name.trim() !== o.name && name.trim() !== "";
+  const [loc, setLoc] = useState(o.location ?? "");
+  const changed = (name.trim() !== o.name && name.trim() !== "") || loc.trim() !== (o.location ?? "");
   return (
     <div className={`roster-row${o.active ? "" : " off"}`}>
       <input className="input" maxLength={50} value={name} aria-label="교무실 이름" onChange={(e) => setName(e.target.value)} />
+      <input className="input roster-alias" maxLength={50} value={loc} placeholder="위치(예: 2층)" aria-label="교무실 위치"
+        title="키오스크 '업무로 찾기'에서 'O교무실(2층)의 OOOT께 방문하세요'처럼 안내할 때 써요." onChange={(e) => setLoc(e.target.value)} />
       <span className="muted">{o.active ? `${o.teacher_count}명` : "꺼짐"}</span>
       <button className="btn" disabled={!changed}
-        onClick={() => run(() => patch(`/admin/offices/${o.id}`, { name: name.trim() }), "교무실 이름을 바꿨어요.")}>저장</button>
+        onClick={() => run(() => patch(`/admin/offices/${o.id}`, { name: name.trim(), location: loc.trim() }), "저장했어요.")}>저장</button>
       <button className={`btn${o.active ? " danger" : ""}`}
         onClick={() => run(() => patch(`/admin/offices/${o.id}`, { active: !o.active }), o.active ? "교무실을 껐어요." : "교무실을 켰어요.")}>
         {o.active ? "끄기" : "켜기"}
