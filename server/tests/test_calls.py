@@ -14,7 +14,7 @@ def present(c, h):
     assert c.put("/api/teacher/presence", json={"status": "PRESENT"}, headers=h).status_code == 200
 
 
-def call(c, w, sid="12345", teacher=None):
+def call(c, w, sid="10215", teacher=None):
     return c.post("/api/calls", headers=w["kiosk"], json={
         "teacher_id": (teacher or w["t1"]).id, "category": "question",
         "auth": {"method": "manual", "student_id": sid}})
@@ -45,7 +45,7 @@ def test_kiosk_call_flow_and_teacher_sees_student_id(world, bare_client):
     body = r.json()
     assert body["status"] == "PENDING" and body["student_id"] is None  # 복도 화면에는 학번을 돌려주지 않음
     lst = bare_client.get("/api/teacher/calls", headers=w["teacher1"]).json()
-    assert [c["student_id"] for c in lst] == ["12345"]
+    assert [c["student_id"] for c in lst] == ["10215"]
     r = bare_client.post(f"/api/calls/{body['id']}/respond", json={"action": "now"}, headers=w["teacher1"])
     assert r.json()["status"] == "ACCEPTED_NOW"
     assert bare_client.get(f"/api/calls/{body['id']}", headers=w["kiosk"]).json()["status"] == "ACCEPTED_NOW"
@@ -122,7 +122,7 @@ def test_expiry_twice_marks_unresponsive(world, bare_client):
 
     w = world
     present(bare_client, w["teacher1"])
-    for sid in ("11111", "22222"):
+    for sid in ("10111", "20222"):
         cid = call(bare_client, w, sid=sid).json()["id"]
         clock.advance(seconds=179)
         with session_scope() as db:
@@ -155,15 +155,15 @@ def test_teacher_busy_limit(world, bare_client):
     w = world
     present(bare_client, w["teacher1"])
     for i in range(5):
-        assert call(bare_client, w, sid=f"3000{i}").status_code == 201
-    assert call(bare_client, w, sid="30009").json()["error"]["code"] == "teacher_busy"
+        assert call(bare_client, w, sid=f"3010{i + 1}").status_code == 201
+    assert call(bare_client, w, sid="30109").json()["error"]["code"] == "teacher_busy"
 
 
 def test_blocked_student(world, bare_client):
     from app.services.devices import ensure_student
 
     w = world
-    st = ensure_student(w["db"], "12345")
+    st = ensure_student(w["db"], "10215")
     st.blocked = True
     w["db"].commit()
     present(bare_client, w["teacher1"])
@@ -217,7 +217,7 @@ def test_snapshots_by_kind(world, bare_client):
     assert k["home_office_id"] == w["office"].id and len(k["offices"]) == 4
     assert k["calls"] and "student_id" not in k["calls"][0]
     b = bare_client.get("/api/snapshot", headers=w["board"]).json()
-    assert b["office"]["name"] == "교무실A" and b["calls"][0]["student_id"] == "12345"
+    assert b["office"]["name"] == "교무실A" and b["calls"][0]["student_id"] == "10215"
     t = bare_client.get("/api/snapshot", headers=w["teacher1"]).json()
     assert t["teacher"]["status"] == "PRESENT" and len(t["calls"]) == 1
     assert bare_client.get("/api/snapshot", headers=w["teacher2"]).json()["calls"] == []

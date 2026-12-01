@@ -24,6 +24,7 @@ from app.db import get_session, session_scope
 from app.models import Call, Device, Office, Seat, Teacher
 from app.services import calls as call_service
 from app.services import presence as presence_service
+from app.services import waitlist as waitlist_service
 from app.services.events import CLOSE, Subscriber, broker
 
 router = APIRouter(tags=["실시간"])
@@ -70,6 +71,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         ).all()
         snap["teacher"] = presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) if t else None
         snap["calls"] = [call_service.to_dict(c, t) for c in calls]
+        snap["waitlist"] = waitlist_service.list_for(db, t.id) if t else []
         return snap
 
     # kiosk, student_web

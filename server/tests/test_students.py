@@ -6,16 +6,16 @@ from app.models import AuditLog, Device
 from .conftest import ORIGIN
 
 
-def reg(client, sid="12345", shared=False, **kw):
+def reg(client, sid="10215", shared=False, **kw):
     return client.post("/api/students/register", json={"student_id": sid, "shared": shared}, **kw)
 
 
 def test_register_sets_cookie_and_me(engine, client):
     r = reg(client)
     assert r.status_code == 200, r.text
-    assert r.json()["student_id"] == "12345"
+    assert r.json()["student_id"] == "10215"
     me = client.get("/api/me").json()
-    assert me["device_kind"] == "student_web" and me["student_id"] == "12345"
+    assert me["device_kind"] == "student_web" and me["student_id"] == "10215"
 
 
 def test_student_id_must_be_five_digits(engine, client):
@@ -81,11 +81,11 @@ def test_cookie_write_needs_origin(engine, client, app):
 
 
 def test_reregister_same_browser_replaces_device(engine, client, db):
-    reg(client, "12345")
-    reg(client, "54321")
-    assert client.get("/api/me").json()["student_id"] == "54321"
+    reg(client, "10215")
+    reg(client, "31021")
+    assert client.get("/api/me").json()["student_id"] == "31021"
     alive = db.scalars(select(Device).where(Device.revoked_at.is_(None))).all()
-    assert [d.student_id for d in alive] == ["54321"]
+    assert [d.student_id for d in alive] == ["31021"]
 
 
 def test_allowed_cidrs(engine, settings, client, monkeypatch):
@@ -96,6 +96,15 @@ def test_allowed_cidrs(engine, settings, client, monkeypatch):
 
 def test_register_rate_limited_per_ip(engine, client):
     for i in range(30):
-        assert reg(client, f"{10000 + i}").status_code == 200
-    r = reg(client, "20000")
+        assert reg(client, f"101{i + 1:02d}").status_code == 200
+    r = reg(client, "20101")
     assert r.status_code == 429
+
+
+def test_student_id_rule(engine, client):
+    """학년 1~3, 반 01~10, 번호 01~30(사용자 지시 2026-12-01)."""
+    for bad in ("40101", "10001", "11101", "10100", "10131", "1010", "abcde"):
+        r = reg(client, bad)
+        assert r.status_code == 400 and r.json()["error"]["message"] == "학번을 다시 확인해 주세요.", bad
+    for good in ("10101", "31030", "21015"):
+        assert reg(client, good).status_code == 200, good

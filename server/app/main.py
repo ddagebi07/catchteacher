@@ -16,7 +16,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_csv, admin_devices, appointments, board, calls, devices, layout, roster, stream, students, teachers
+from app.api import admin_csv, admin_devices, appointments, board, calls, devices, layout, roster, stream, students, teachers, waitlist
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -33,11 +33,13 @@ def _tick(settings: Settings) -> None:
     global _last_presence_refresh
     from app.services import calls as call_service
     from app.services import presence as presence_service
+    from app.services import waitlist as waitlist_service
 
     with session_scope() as db:
         call_service.expire_due(db)
         call_service.announce_due(db, settings)
         presence_service.expire_notes(db)
+        waitlist_service.purge_old(db)
         # 재실 자동 판정(시간표·근무 시간)은 10초마다(PLAN 3.1)
         mono = time.monotonic()
         if mono - _last_presence_refresh >= PRESENCE_REFRESH_S:
@@ -101,7 +103,7 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
             log.exception("DB 상태 확인 실패")
             return Health(ok=False, db=False)
 
-    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, stream):
+    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, waitlist, stream):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

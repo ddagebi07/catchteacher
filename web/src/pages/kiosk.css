@@ -37,3 +37,7 @@
 /* 배치도를 크게: 안내 문구는 제목 줄에 두고, 배치도는 가운데 */
 .kiosk-hint { flex: 1; font-size: var(--text-lg); }
 .kiosk > .seat-fit { align-items: center; }
+.kiosk-phone {
+  text-align: center; font-size: var(--text-2xl); font-weight: 700; letter-spacing: 0.04em;
+  padding: 12px; border-radius: var(--radius-input); background: var(--primary-tint); color: var(--primary-text);
+}

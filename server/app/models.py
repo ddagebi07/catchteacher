@@ -343,3 +343,20 @@ class AuditLog(Base):
     target: Mapped[str] = mapped_column(String(100), default="")
     # 학번 외 개인정보 금지(PLAN 2)
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class WaitlistEntry(Base):
+    """미리 줄서기(사용자 지시 2026-12-01). 선생님이 호출을 받을 수 없을 때 학생이 학번과 전화번호를 남긴다.
+
+    전화번호는 개인정보라 선생님이 '연락함'을 누르면 행을 지우고, 누르지 않아도 그날 자정이 지나면 지운다(사용자 결정).
+    그 선생님의 기기에만 보인다. 로그·감사 기록에 전화번호를 남기지 않는다.
+    """
+
+    __tablename__ = "waitlist"
+    __table_args__ = (UniqueConstraint("teacher_id", "student_id", name="uq_waitlist_teacher_student"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
+    student_id: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    origin_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), default=None)

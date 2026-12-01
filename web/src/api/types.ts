@@ -79,6 +79,15 @@ export interface Snapshot {
   tts_engine?: "browser" | "polly";
   // teacher
   teacher?: TeacherStatus | null;
+  /** 미리 줄선 학생(먼저 온 순). 연락함을 누르거나 자정이 지나면 지워진다 */
+  waitlist?: WaitlistItem[];
+}
+
+export interface WaitlistItem {
+  id: number;
+  student_id: string;
+  phone: string;
+  created_at: string;
 }
 
 export const CATEGORY_LABEL: Record<CallCategory, string> = {

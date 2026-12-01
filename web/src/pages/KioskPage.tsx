@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, clockText, StatusBadge, elapsed, noteText, statusView, tName, useClock } from "../components/common";
+import { ConnBanner, Sheet, clockText, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
@@ -19,7 +19,10 @@ type Step =
   | { k: "category"; t: TeacherStatus }
   | { k: "id"; t: TeacherStatus; category: CallCategory }
   | { k: "waiting"; t: TeacherStatus; call: CallInfo }
-  | { k: "result"; t: TeacherStatus; call: CallInfo };
+  | { k: "result"; t: TeacherStatus; call: CallInfo }
+  // 미리 줄서기(사용자 지시 2026-12-01): 호출을 받을 수 없는 선생님께 학번·전화번호를 남긴다
+  | { k: "queue"; t: TeacherStatus }
+  | { k: "queued"; t: TeacherStatus };
 
 export function KioskPage() {
   const [step, setStep] = useState<Step>({ k: "home" });
@@ -48,7 +51,7 @@ export function KioskPage() {
     window.addEventListener("keydown", touch);
     const t = window.setInterval(() => {
       const s = stepRef.current;
-      if (s.k !== "home" && s.k !== "waiting" && s.k !== "result" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
+      if (s.k !== "home" && s.k !== "waiting" && s.k !== "result" && s.k !== "queued" && Date.now() - lastTouch.current > IDLE_RESET_MS) setStep({ k: "home" });
     }, 1000);
     return () => {
       window.removeEventListener("pointerdown", touch);
@@ -60,8 +63,8 @@ export function KioskPage() {
   // 결과 창은 5초, 대기 창은 15초 뒤 자동으로 닫는다(하단 막대가 차오름)
   useEffect(() => {
     if (step.k === "waiting") myCalls.current.set(step.call.id, step.t);
-    if (step.k !== "result" && step.k !== "waiting") return;
-    const t = window.setTimeout(() => setStep({ k: "home" }), step.k === "result" ? RESULT_SHOW_MS : WAITING_SHOW_MS);
+    if (step.k !== "result" && step.k !== "waiting" && step.k !== "queued") return;
+    const t = window.setTimeout(() => setStep({ k: "home" }), step.k === "waiting" ? WAITING_SHOW_MS : RESULT_SHOW_MS);
     return () => window.clearTimeout(t);
   }, [step]);
 
@@ -155,8 +158,27 @@ function KioskSheet({
       <div className="stack">
         {header}
         <div className={`kiosk-big tone-${v.tone}`}>{why}</div>
-        <p className="muted">잠시 뒤 다시 확인해 주세요.</p>
-        <button className="btn primary block" onClick={home}>처음으로</button>
+        <p className="muted">잠시 뒤 다시 확인하거나, 미리 줄을 서 두면 선생님이 돌아와서 전화로 연락해 주세요.</p>
+        <div className="row kiosk-actions">
+          <button className="btn" onClick={home}>처음으로</button>
+          <button className="btn primary" onClick={() => setStep({ k: "queue", t })}>미리 줄서기</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step.k === "queue") return <QueueStep t={t} header={header} setStep={setStep} />;
+
+  if (step.k === "queued") {
+    return (
+      <div className="stack">
+        {header}
+        <div className="kiosk-big tone-success" role="status">줄을 섰어요</div>
+        <p className="muted">선생님이 돌아오시면 남긴 번호로 연락해 주실 거예요. 전화번호는 연락이 끝나거나 오늘 밤이 지나면 지워져요.</p>
+        <button className="btn primary block" onClick={home}>닫기</button>
+        <div className="kiosk-autoclose" aria-hidden="true">
+          <span style={{ animationDuration: `${RESULT_SHOW_MS}ms` }} />
+        </div>
       </div>
     );
   }
@@ -225,6 +247,10 @@ function IdStep({
   }, []);
 
   const send = async () => {
+    if (!validStudentId(id)) {
+      setErr("학번을 다시 확인해 주세요.");
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
@@ -263,6 +289,84 @@ function IdStep({
       </button>
       <button className="btn block" onClick={() => setStep({ k: "home" })}>취소</button>
       <p className="muted">학번만 저장합니다. 이름이나 비밀번호는 묻지 않아요.</p>
+    </div>
+  );
+}
+
+/** 숫자 키패드(학번·전화번호 입력). 실제 키보드 숫자도 받는다. */
+function Keypad({ onDigit, onBack, onClear }: { onDigit: (d: string) => void; onBack: () => void; onClear: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) onDigit(e.key);
+      else if (e.key === "Backspace") onBack();
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onDigit, onBack]);
+  return (
+    <div className="keypad">
+      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+        <button key={d} className="btn" onClick={() => onDigit(d)}>{d}</button>
+      ))}
+      <button className="btn" onClick={onClear} aria-label="모두 지우기">지움</button>
+      <button className="btn" onClick={() => onDigit("0")}>0</button>
+      <button className="btn" onClick={onBack} aria-label="한 자리 지우기">←</button>
+    </div>
+  );
+}
+
+/** 미리 줄서기: 학번 → 전화번호 → 남기기. */
+function QueueStep({ t, header, setStep }: { t: TeacherStatus; header: React.ReactNode; setStep: (s: Step) => void }) {
+  const [stage, setStage] = useState<"id" | "phone">("id");
+  const [id, setId] = useState("");
+  const [phone, setPhone] = useState("010");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isId = stage === "id";
+  const max = isId ? 5 : 11;
+  const set = isId ? setId : setPhone;
+  const onDigit = useCallback((d: string) => { set((v) => (v.length < max ? v + d : v)); setErr(""); }, [set, max]);
+  const onBack = useCallback(() => set((v) => v.slice(0, -1)), [set]);
+  const onClear = useCallback(() => set(isId ? "" : "010"), [set, isId]);
+
+  const next = () => {
+    if (!validStudentId(id)) return setErr("학번을 다시 확인해 주세요.");
+    setErr("");
+    setStage("phone");
+  };
+  const submit = async () => {
+    if (!/^01[016789]\d{7,8}$/.test(phone)) return setErr("전화번호를 다시 확인해 주세요.");
+    setBusy(true);
+    setErr("");
+    try {
+      await post("/waitlist", { teacher_id: t.id, student_id: id, phone });
+      setStep({ k: "queued", t });
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "줄을 서지 못했습니다.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack">
+      {header}
+      <h2>{isId ? "미리 줄서기 · 학번 5자리" : "미리 줄서기 · 연락받을 전화번호"}</h2>
+      {isId ? (
+        <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
+          {Array.from({ length: 5 }, (_, i) => <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>)}
+        </div>
+      ) : (
+        <div className="kiosk-phone" aria-live="polite" aria-label={`입력한 전화번호 ${phone}`}>{phoneText(phone) || " "}</div>
+      )}
+      <Keypad onDigit={onDigit} onBack={onBack} onClear={onClear} />
+      {err && <div className="banner danger" role="alert">{err}</div>}
+      {isId ? (
+        <button className="btn primary block" disabled={id.length !== 5} onClick={next}>다음</button>
+      ) : (
+        <button className="btn primary block" disabled={phone.length < 10 || busy} onClick={submit}>줄서기</button>
+      )}
+      <button className="btn block" onClick={() => (isId ? setStep({ k: "home" }) : setStage("id"))}>{isId ? "취소" : "이전"}</button>
+      <p className="muted">전화번호는 이 선생님께만 보이고, 연락이 끝나거나 오늘 밤이 지나면 지워져요.</p>
     </div>
   );
 }
