@@ -13,6 +13,7 @@ import { AdminSchedulePage } from "./pages/AdminSchedulePage";
 import { BoardPage } from "./pages/BoardPage";
 import { KioskPage } from "./pages/KioskPage";
 import { TeacherPage } from "./pages/TeacherPage";
+import { UpdateWatcher } from "./components/UpdateWatcher";
 
 function Home() {
   return (
@@ -82,6 +83,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <App />
+      <UpdateWatcher />
     </BrowserRouter>
   </StrictMode>,
 );

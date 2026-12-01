@@ -5,6 +5,10 @@ import "./seatmap.css";
 
 /** 배치 좌표계: 0~1000, 캔버스 비율 16:10(서버 layout.CANVAS_ASPECT와 같음). */
 const ASPECT = 1.6;
+/** fill 모드에서 화면을 채우려고 가로·세로를 서로 다르게 늘리는 최대 배율. */
+const MAX_STRETCH = 1.6;
+/** fill 모드에서 자리 둘레에 남기는 여백(배치 좌표 단위). */
+const CROP_PAD = 16;
 /** 배치가 없을 때 격자 칸의 가로:세로 목표 비율. */
 const CELL_ASPECT = 1.5;
 
@@ -43,17 +47,20 @@ function bestColumns(n: number, w: number, h: number) {
  * 교무실 자리 배치도. 부모(세로 flex)가 준 공간에 스크롤 없이 한 번에 맞춰 그린다.
  * 좌표는 0~1000 단위라 화면 크기에 비례하고, 글자 크기도 배치도 폭(--u)에 비례한다.
  * 배치가 없으면 이름순 격자를 공간에 맞게 나눈다.
+ * fill이면 빈 둘레를 잘라 자리가 있는 곳만 그리고, 화면 비율에 맞게 조금 늘려 공간을 최대한 채운다(키오스크, 2026-12-01).
  */
 export function SeatMap({
   seats,
   teachers,
   onPick,
   big = false,
+  fill = false,
 }: {
   seats: Seat[];
   teachers: TeacherStatus[];
   onPick?: (t: TeacherStatus) => void;
   big?: boolean;
+  fill?: boolean;
 }) {
   const box = useBoxSize();
   const byId = new Map(teachers.map((t) => [t.id, t]));
@@ -85,15 +92,37 @@ export function SeatMap({
     );
   }
 
-  const w = Math.min(box.w, box.h * ASPECT);
-  const h = w / ASPECT;
-  const canvasStyle = { width: `${w}px`, height: `${h}px`, "--u": `${w / 1000}px` } as CSSProperties;
+  // 그릴 영역(배치 좌표). 기본은 전체 0~1000, fill이면 자리가 있는 곳만.
+  let x0 = 0, y0 = 0, x1 = 1000, y1 = 1000;
+  if (fill) {
+    x0 = Math.max(0, Math.min(...seats.map((s) => s.x)) - CROP_PAD);
+    y0 = Math.max(0, Math.min(...seats.map((s) => s.y)) - CROP_PAD);
+    x1 = Math.min(1000, Math.max(...seats.map((s) => s.x + s.w)) + CROP_PAD);
+    y1 = Math.min(1000, Math.max(...seats.map((s) => s.y + s.h)) + CROP_PAD);
+  }
+  const bw = Math.max(1, x1 - x0);
+  const bh = Math.max(1, y1 - y0);
+  // 영역의 실제 가로:세로(세로 1단위는 가로 1단위의 1/ASPECT 길이)
+  const regionAspect = (ASPECT * bw) / bh;
+  const boxAspect = box.h > 0 ? box.w / box.h : regionAspect;
+  const aspect = fill ? Math.min(regionAspect * MAX_STRETCH, Math.max(regionAspect / MAX_STRETCH, boxAspect)) : regionAspect;
+  const w = Math.min(box.w, box.h * aspect);
+  const h = w / aspect;
+  // 글자 단위: 가로·세로 중 덜 늘어난 쪽에 맞춘다
+  const u = Math.min(w / bw, (h * ASPECT) / bh);
+  const canvasStyle = { width: `${w}px`, height: `${h}px`, "--u": `${u}px` } as CSSProperties;
+  const pos = (s: Seat) => ({
+    left: `${((s.x - x0) / bw) * 100}%`,
+    top: `${((s.y - y0) / bh) * 100}%`,
+    width: `${(s.w / bw) * 100}%`,
+    height: `${(s.h / bh) * 100}%`,
+  });
   return (
     <div ref={box.ref} className="seat-fit">
       {ready && (
         <div className={`seat-canvas${big ? " big" : ""}`} style={canvasStyle} role="group" aria-label="교무실 자리 배치">
           {seats.map((s, i) => {
-            const style = { left: `${s.x / 10}%`, top: `${s.y / 10}%`, width: `${s.w / 10}%`, height: `${s.h / 10}%` };
+            const style = pos(s);
             const t = s.teacher_id != null ? byId.get(s.teacher_id) : undefined;
             if (!t) {
               return (
