@@ -55,3 +55,11 @@
 .csv-errors, .csv-diff { margin: 0; padding-left: 20px; font-size: var(--text-sm); max-height: 240px; overflow: auto; }
 .csv-errors { color: var(--danger); }
 .csv-diff li { padding: 2px 0; }
+.csv-option { flex-wrap: nowrap; font-size: var(--text-sm); color: var(--text-secondary); }
+.csv-option input { width: 20px; height: 20px; }
+.roster-row .input.roster-alias { flex: 0 1 120px; }
+/* 한글 시간표의 이름 맞추기 */
+.name-matcher { background: var(--surface-raised); border-radius: var(--radius-tile); padding: 12px 16px; }
+.name-matcher table { border-collapse: collapse; width: 100%; }
+.name-matcher th, .name-matcher td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.name-matcher td .input { width: 100%; }

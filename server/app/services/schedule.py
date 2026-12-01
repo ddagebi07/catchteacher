@@ -80,6 +80,19 @@ def teaching_ids(db: Session, ctx: Context) -> set[int]:
     )
 
 
+def class_places(db: Session, ctx: Context) -> dict[int, str]:
+    """지금 수업 교시인 교사 id → 수업하는 곳(시간표에 적힌 경우만)."""
+    if ctx.period is None or ctx.period.kind != "class":
+        return {}
+    rows = db.execute(
+        select(TimetableEntry.teacher_id, TimetableEntry.place).where(
+            TimetableEntry.weekday == ctx.weekday, TimetableEntry.period_no == ctx.period.period_no,
+            TimetableEntry.place.is_not(None),
+        )
+    ).all()
+    return {tid: place for tid, place in rows if place}
+
+
 def next_boundary(db: Session, now: datetime, work_start: str, work_end: str) -> datetime:
     """now 이후 가장 가까운 경계(UTC). 없으면 그날 23:59:59(서울)."""
     local = now.astimezone(clock.TZ)

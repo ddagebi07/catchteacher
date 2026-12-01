@@ -74,8 +74,9 @@ def get(db: Session, teacher_id: int) -> State:
     return State(p.status, p.source, p.call_mode, p.call_mode_source, p.note or "", p.note_until)
 
 
-def public(teacher: Teacher, st: State) -> dict:
-    """학생·복도에 보여 주는 형태. 호출불가 이유는 공개하지 않는다(PLAN 3.1.1)."""
+def public(teacher: Teacher, st: State, place: str | None = None) -> dict:
+    """학생·복도에 보여 주는 형태. 호출불가 이유는 공개하지 않는다(PLAN 3.1.1).
+    place: 지금 수업하는 곳(시간표). 수업 중일 때만 내보낸다('1-1 수업 중', 사용자 지시 2026-12-01)."""
     return {
         "id": teacher.id,
         "name": teacher.name,
@@ -86,7 +87,17 @@ def public(teacher: Teacher, st: State) -> dict:
         "unresponsive": teacher.unresponsive,
         "note": st.note,
         "note_until": st.note_until.isoformat() if st.note_until else None,
+        "class_place": place if st.status == "IN_CLASS" and place else None,
     }
+
+
+def current_places(db: Session, settings: Settings) -> dict[int, str]:
+    """지금 교시에 수업하는 곳(교사 id → 장소)."""
+    return schedule.class_places(db, schedule.context(db, clock.now(), settings.WORK_START, settings.WORK_END))
+
+
+# 마지막으로 알린 수업 장소(워커 1개라 메모리에 둔다). 연속 수업에서 학급만 바뀌어도 화면이 따라가게 한다.
+_last_places: dict[int, str] = {}
 
 
 def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True) -> None:
@@ -161,6 +172,7 @@ def refresh_all(db: Session, settings: Settings) -> int:
     db.flush()
     ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
     teaching = schedule.teaching_ids(db, ctx)
+    places = schedule.class_places(db, ctx)
     overrides = {o.teacher_id: o for o in db.scalars(select(PresenceOverride)).all()}
     signals = {s.teacher_id: s for s in db.scalars(select(AgentSignal)).all()}
     n = 0
@@ -168,11 +180,22 @@ def refresh_all(db: Session, settings: Settings) -> int:
         status, source = evaluate(now, overrides.get(t.id), ctx, t.id in teaching, signals.get(t.id), settings)
         cur = get(db, t.id)
         if db.get(Presence, t.id) is not None and (cur.status, cur.source) == (status, source):
+            if status == "IN_CLASS" and places.get(t.id) != _last_places.get(t.id):
+                queue_event(db, "presence.changed", public(t, cur, places.get(t.id)), events.everyone)
+            _remember_place(t.id, places.get(t.id) if status == "IN_CLASS" else None)
             continue
+        _remember_place(t.id, places.get(t.id) if status == "IN_CLASS" else None)
         _save(db, t, State(status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until),
               manual=False)
         n += 1
     return n
+
+
+def _remember_place(teacher_id: int, place: str | None) -> None:
+    if place:
+        _last_places[teacher_id] = place
+    else:
+        _last_places.pop(teacher_id, None)
 
 
 def set_call_mode(db: Session, teacher: Teacher, mode: str) -> State:

@@ -88,6 +88,7 @@ class TeacherStatusOut(BaseModel):
     unresponsive: bool
     note: str = ""
     note_until: datetime | None = None
+    class_place: str | None = None
 
 
 # ── 호출 ───────────────────────────────────────────

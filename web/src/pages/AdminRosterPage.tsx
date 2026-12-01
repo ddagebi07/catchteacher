@@ -6,7 +6,7 @@ import "./admin.css";
 
 // 교무실·선생님 명단 관리(사용자 지시 2026-12-01). 지우지 않고 끄기만 한다(지난 기록 보존).
 interface OfficeRow { id: number; name: string; active: boolean; teacher_count: number }
-interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean }
+interface TeacherRow { id: number; name: string; office_id: number; active: boolean; is_admin: boolean; timetable_name?: string | null }
 interface Roster { offices: OfficeRow[]; teachers: TeacherRow[] }
 type Msg = { tone: "danger" | "success"; text: string } | null;
 
@@ -66,7 +66,7 @@ export function AdminRosterPage() {
           </div>
           {shown.length === 0 && <p className="muted">선생님이 없어요.</p>}
           {shown.map((t) => (
-            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}-${t.is_admin}`} t={t} offices={activeOffices} run={run} />
+            <TeacherItem key={`${t.id}-${t.name}-${t.office_id}-${t.active}-${t.is_admin}-${t.timetable_name ?? ""}`} t={t} offices={activeOffices} run={run} />
           ))}
           {current !== "off" && <AddTeacher officeId={current} offices={activeOffices} run={run} />}
           <p className="muted">
@@ -113,18 +113,24 @@ function AddOffice({ run }: { run: Run }) {
 function TeacherItem({ t, offices, run }: { t: TeacherRow; offices: OfficeRow[]; run: Run }) {
   const [name, setName] = useState(t.name);
   const [office, setOffice] = useState(t.office_id);
-  const changed = (name.trim() !== t.name && name.trim() !== "") || office !== t.office_id;
+  const [alias, setAlias] = useState(t.timetable_name ?? "");
+  const changed = (name.trim() !== t.name && name.trim() !== "") || office !== t.office_id || alias.trim() !== (t.timetable_name ?? "");
   return (
     <div className={`roster-row${t.active ? "" : " off"}`}>
       <input className="input" maxLength={50} value={name} aria-label="선생님 이름" onChange={(e) => setName(e.target.value)} />
       <span className="muted">{tName(name.trim())}</span>
+      {t.active && (
+        <input className="input roster-alias" maxLength={50} value={alias} placeholder="시간표 이름"
+          title="시간표 파일에 다른 이름(예: 짧은 이름)으로 적혀 있으면 그 이름을 적어요."
+          aria-label="시간표 이름" onChange={(e) => setAlias(e.target.value)} />
+      )}
       {t.active && (
         <select className="input" value={office} aria-label="교무실" onChange={(e) => setOffice(Number(e.target.value))}>
           {offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
       )}
       <button className="btn" disabled={!changed}
-        onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { name: name.trim(), office_id: office }), "저장했어요.")}>저장</button>
+        onClick={() => run(() => patch(`/admin/teachers/${t.id}`, { name: name.trim(), office_id: office, ...(t.active ? { timetable_name: alias.trim() } : {}) }), "저장했어요.")}>저장</button>
       {t.active && (
         <button className={`btn${t.is_admin ? " primary" : ""}`} aria-pressed={t.is_admin}
           title="관리자 권한을 주면 이 선생님의 교사 화면 기기에서 관리 화면을 열 수 있어요."

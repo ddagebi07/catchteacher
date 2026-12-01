@@ -44,6 +44,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
     offices = db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name)).all()
     teachers = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
     snap: dict = {"server_time": now.isoformat(), "device_kind": dev.kind}
+    places = presence_service.current_places(db, get_settings())
 
     if dev.kind in ("office_monitor", "board"):
         office = db.get(Office, dev.office_id)
@@ -55,7 +56,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         by_id = {t.id: t for t in mine}
         snap["office"] = {"id": office.id, "name": office.name} if office else None
         snap["tts_engine"] = get_settings().TTS_ENGINE
-        snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id)) for t in mine]
+        snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) for t in mine]
         snap["calls"] = [call_service.to_dict(c, by_id[c.teacher_id]) for c in pending if c.teacher_id in ids]
         snap["layouts"] = _layouts(db, [dev.office_id]) if dev.office_id else {}
         return snap
@@ -67,14 +68,14 @@ def build_snapshot(db: Session, dev: Device) -> dict:
             select(Call).where(Call.teacher_id == dev.teacher_id, Call.created_at >= day_start)
             .order_by(Call.created_at.desc())
         ).all()
-        snap["teacher"] = presence_service.public(t, presence_service.get(db, t.id)) if t else None
+        snap["teacher"] = presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) if t else None
         snap["calls"] = [call_service.to_dict(c, t) for c in calls]
         return snap
 
     # kiosk, student_web
     snap["home_office_id"] = dev.office_id
     snap["offices"] = [{"id": o.id, "name": o.name} for o in offices]
-    snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id)) for t in teachers]
+    snap["teachers"] = [presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) for t in teachers]
     snap["layouts"] = _layouts(db, [o.id for o in offices])
     mine_q = select(Call).where(Call.status == "PENDING", Call.origin_device_id == dev.id)
     snap["calls"] = [
