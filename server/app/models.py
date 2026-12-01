@@ -381,3 +381,19 @@ class DutyTeacher(Base):
     duty_id: Mapped[int] = mapped_column(ForeignKey("duties.id", ondelete="CASCADE"), primary_key=True)
     teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"), primary_key=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TeacherAbsence(Base):
+    """요일별 결근(사용자 지시 2026-12-01). 어떤 선생님은 특정 요일 하루 종일, 또는 특정 교시부터 출근하지 않는다.
+    그 시간에는 재실 판정을 '부재중'으로 한다(교사가 직접 재실을 누르면 그 전환이 우선).
+    from_period_no가 비어 있으면 그 요일 하루 종일, 있으면 그 교시가 시작한 때부터 끝까지. 요일마다 한 줄."""
+
+    __tablename__ = "teacher_absences"
+    __table_args__ = (
+        UniqueConstraint("teacher_id", "weekday", name="uq_absence_teacher_weekday"),
+        CheckConstraint("weekday BETWEEN 1 AND 7", name="ck_absence_weekday"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
+    weekday: Mapped[int] = mapped_column(Integer)
+    from_period_no: Mapped[int | None] = mapped_column(Integer, default=None)

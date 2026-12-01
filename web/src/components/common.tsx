@@ -9,8 +9,8 @@ export function statusView(t: Pick<TeacherStatus, "status" | "call_mode"> & { cl
 } {
   // 시간표에 수업하는 곳이 있으면 '1-1 수업 중'(사용자 지시 2026-12-01)
   if (t.status === "IN_CLASS") return { text: t.class_place ? `${t.class_place} 수업 중` : "수업 중", tone: "primary" };
-  if (t.status === "AWAY") return { text: "부재", tone: "neutral" };
-  if (t.call_mode === "DND") return { text: "재실 · 호출불가", tone: "danger" };
+  if (t.status === "AWAY") return { text: "부재중", tone: "neutral" };
+  if (t.call_mode === "DND") return { text: "방해금지", tone: "danger" };
   return { text: "재실", tone: "success" };
 }
 

@@ -8,7 +8,6 @@
 .board-head { display: flex; align-items: center; gap: 2vmin; flex: none; }
 .board-head h1 { font-size: max(var(--text-lg), 4.6vmin); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-clock { font-size: max(var(--text-xl), 6vmin); font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
-.board-test { min-height: 0; padding: 0.8vmin 1.6vmin; font-size: max(12px, 1.8vmin); color: var(--text-secondary); }
 .board-unlock { font-size: max(var(--text-md), 2.8vmin); min-height: max(var(--touch-min), 7vmin); flex: none; }
 .board-page .banner { font-size: max(var(--text-sm), 2.4vmin); flex: none; }
 

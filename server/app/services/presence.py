@@ -1,6 +1,6 @@
 """교사 상태(PLAN 3.1).
 
-재실(status)은 evaluate()가 정한다: 수동 전환(override) > 근무 시간 밖·휴일(AWAY) > 수업 교시(IN_CLASS) > 점심 > 노트북 신호.
+재실(status)은 evaluate()가 정한다: 수동 전환(override) > 근무 시간 밖·휴일(AWAY) > 요일별 결근(AWAY, source absence) > 수업 교시(IN_CLASS) > 점심 > 노트북 신호.
 점심(교시표의 kind=lunch)은 기본이 부재다(사용자 지시 2026-12-01). 식사 뒤 돌아오면 재실로 바뀐다: 노트북 프로그램이 점심 시작
 뒤에 사용(키보드·마우스) 신호를 보내면 자동으로, 프로그램이 없으면 교사가 직접 '재실'을 누른다(수동 전환은 점심이 끝날 때까지).
 노트북 프로그램을 쓰지 않는 선생님(신호가 한 번도 없음)은 근무 시간의 수업 아닌 칸에서 재실로 본다
@@ -50,12 +50,15 @@ def evaluate(
     teaching: bool,
     signal: AgentSignal | None,
     settings: Settings,
+    absent: bool = False,
 ) -> tuple[str, str]:
     """재실 판정(PLAN 3.1 표). 위에서부터 처음 맞는 규칙. (status, source)"""
     if override is not None and override.expires_at > now:
         return override.status, "manual"
     if not ctx.in_hours:
         return "AWAY", "hours"
+    if absent:
+        return "AWAY", "absence"  # 요일별 결근(사용자 지시 2026-12-01)
     if teaching:
         return "IN_CLASS", "schedule"
     if ctx.period is not None and ctx.period.kind == "lunch":
@@ -81,6 +84,15 @@ def _back_from_lunch(now: datetime, period, signal: AgentSignal | None, settings
         return False
     start = datetime.combine(now.astimezone(clock.TZ).date(), period.start_time, tzinfo=clock.TZ)
     return signal.received_at - timedelta(seconds=signal.idle_seconds) >= start
+
+
+def recompute(db: Session, teacher: Teacher, settings: Settings) -> State:
+    """한 교사의 재실을 지금 다시 계산해 저장하고 알린다(관리자가 결근 설정을 바꾼 직후 등)."""
+    cur = get(db, teacher.id)
+    status, source = _evaluate_one(db, teacher, settings)
+    st = State(status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until)
+    _save(db, teacher, st, manual=False)
+    return st
 
 
 def get(db: Session, teacher_id: int) -> State:
@@ -145,6 +157,7 @@ def _evaluate_one(db: Session, teacher: Teacher, settings: Settings) -> tuple[st
         teacher.id in schedule.teaching_ids(db, ctx),
         db.get(AgentSignal, teacher.id),
         settings,
+        teacher.id in schedule.absent_ids(db, ctx, now),
     )
 
 
@@ -184,11 +197,12 @@ def refresh_all(db: Session, settings: Settings) -> int:
     ctx = schedule.context(db, now, settings.WORK_START, settings.WORK_END)
     teaching = schedule.teaching_ids(db, ctx)
     places = schedule.class_places(db, ctx)
+    absent = schedule.absent_ids(db, ctx, now)
     overrides = {o.teacher_id: o for o in db.scalars(select(PresenceOverride)).all()}
     signals = {s.teacher_id: s for s in db.scalars(select(AgentSignal)).all()}
     n = 0
     for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all():
-        status, source = evaluate(now, overrides.get(t.id), ctx, t.id in teaching, signals.get(t.id), settings)
+        status, source = evaluate(now, overrides.get(t.id), ctx, t.id in teaching, signals.get(t.id), settings, t.id in absent)
         cur = get(db, t.id)
         if db.get(Presence, t.id) is not None and (cur.status, cur.source) == (status, source):
             if status == "IN_CLASS" and places.get(t.id) != _last_places.get(t.id):

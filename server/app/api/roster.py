@@ -18,7 +18,8 @@ from app.api.auth import Auth, require_admin
 from app.api.layout import layout_of
 from app.db import get_session, queue_event
 from app.errors import ApiError
-from app.models import Office, Seat, Teacher
+from app.config import Settings, get_settings
+from app.models import Office, Period, Seat, Teacher, TeacherAbsence
 from app.schemas import Strict
 from app.services import audit, events
 from app.services import presence as presence_service
@@ -35,6 +36,13 @@ class OfficeRow(BaseModel):
     teacher_count: int
 
 
+class AbsenceItem(Strict):
+    """요일별 결근. from_period_no가 없으면 그 요일 하루 종일, 있으면 그 교시부터."""
+
+    weekday: int = Field(ge=1, le=5, description="1=월 … 5=금")
+    from_period_no: int | None = Field(default=None, ge=1, le=30)
+
+
 class TeacherRow(BaseModel):
     id: int
     name: str
@@ -42,11 +50,22 @@ class TeacherRow(BaseModel):
     active: bool
     is_admin: bool
     timetable_name: str | None = None
+    absences: list[AbsenceItem] = []
+
+
+class PeriodChoice(BaseModel):
+    """결근을 '몇 교시부터'로 고를 때 보여 줄 교시(요일별)."""
+
+    weekday: int
+    period_no: int
+    label: str
+    start_time: str
 
 
 class RosterOut(BaseModel):
     offices: list[OfficeRow]
     teachers: list[TeacherRow]
+    periods: list[PeriodChoice] = []
 
 
 class OfficeCreate(Strict):
@@ -87,10 +106,19 @@ def roster(db: Session) -> RosterOut:
     )
     offices = db.scalars(select(Office).order_by(Office.active.desc(), Office.name)).all()
     teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
+    absences: dict[int, list[AbsenceItem]] = {}
+    for a in db.scalars(select(TeacherAbsence).order_by(TeacherAbsence.weekday)).all():
+        absences.setdefault(a.teacher_id, []).append(AbsenceItem(weekday=a.weekday, from_period_no=a.from_period_no))
+    periods = db.scalars(
+        select(Period).where(Period.weekday <= 5, Period.kind.in_(("class", "lunch", "after")))
+        .order_by(Period.weekday, Period.start_time)
+    ).all()
     return RosterOut(
+        periods=[PeriodChoice(weekday=p.weekday, period_no=p.period_no, label=p.label,
+                              start_time=p.start_time.strftime("%H:%M")) for p in periods],
         offices=[OfficeRow(id=o.id, name=o.name, active=o.active, location=o.location, teacher_count=counts.get(o.id, 0)) for o in offices],
         teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active, is_admin=t.is_admin,
-                            timetable_name=t.timetable_name) for t in teachers],
+                            timetable_name=t.timetable_name, absences=absences.get(t.id, [])) for t in teachers],
     )
 
 
@@ -228,5 +256,34 @@ def patch_teacher(
         presence_service._close_pending_as_unavailable(db, t)
     audit.record(db, "teacher.changed", f"teacher:{t.id}", body.model_dump(exclude_none=True, exclude={"name", "timetable_name"}),
                  auth.device.id)
+    _changed(db)
+    return roster(db)
+
+
+@router.put("/teachers/{teacher_id}/absences", response_model=RosterOut, summary="요일별 결근 설정(그 시간에는 부재중)")
+def put_absences(
+    teacher_id: int,
+    body: list[AbsenceItem],
+    auth: Auth = Depends(ADMIN),
+    db: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> RosterOut:
+    t = db.get(Teacher, teacher_id)
+    if t is None:
+        raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    if len({a.weekday for a in body}) != len(body):
+        raise ApiError(400, "invalid_request", "같은 요일은 한 번만 적을 수 있습니다.")
+    for a in body:
+        if a.from_period_no is not None and db.scalar(
+            select(Period.id).where(Period.weekday == a.weekday, Period.period_no == a.from_period_no)
+        ) is None:
+            raise ApiError(400, "invalid_request", "그 요일에 없는 교시입니다.")
+    db.execute(delete(TeacherAbsence).where(TeacherAbsence.teacher_id == t.id))
+    for a in sorted(body, key=lambda x: x.weekday):
+        db.add(TeacherAbsence(teacher_id=t.id, weekday=a.weekday, from_period_no=a.from_period_no))
+    db.flush()
+    if t.active:
+        presence_service.recompute(db, t, settings)
+    audit.record(db, "teacher.absences", f"teacher:{t.id}", {"count": len(body)}, auth.device.id)
     _changed(db)
     return roster(db)

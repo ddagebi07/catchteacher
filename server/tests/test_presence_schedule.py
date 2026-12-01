@@ -199,3 +199,64 @@ def test_lunch_outside_work_hours_is_hours_not_lunch(settings):
     now = datetime(2027, 3, 8, 13, 10, tzinfo=KST)
     ctx = schedule.Context(in_hours=False, weekday=1, period=_lunch_ctx().period)
     assert ps.evaluate(now, None, ctx, False, None, settings) == ("AWAY", "hours")
+
+
+def _absence(world, weekday, from_no):
+    from app.models import TeacherAbsence
+
+    db = world["db"]
+    db.add(TeacherAbsence(teacher_id=world["t1"].id, weekday=weekday, from_period_no=from_no))
+    db.commit()
+
+
+def test_absence_all_day_and_from_period(world, settings):
+    """요일별 결근: 하루 종일이면 수업 시간에도 부재중, 교시를 정하면 그 교시가 시작한 뒤부터."""
+    _absence(world, 1, 4)  # 월요일 2교시(period_no 4, 10:00)부터 결근
+    at(2027, 3, 8, 9, 10)
+    assert status(world, settings) == ("IN_CLASS", "schedule")  # 1교시는 아직 출근
+    at(2027, 3, 8, 9, 59, 59)
+    assert status(world, settings) == ("PRESENT", "schedule")
+    at(2027, 3, 8, 10, 0)
+    assert status(world, settings) == ("AWAY", "absence")  # 2교시 시작부터, 수업 칸이어도 부재중
+    at(2027, 3, 8, 15, 0)
+    assert status(world, settings) == ("AWAY", "absence")
+    at(2027, 3, 9, 10, 10)  # 화요일은 영향 없음
+    assert status(world, settings) == ("PRESENT", "schedule")
+
+
+def test_absence_all_day_and_manual_override_wins(world, settings, bare_client):
+    _absence(world, 1, None)
+    at(2027, 3, 8, 8, 30)
+    assert status(world, settings) == ("AWAY", "absence")
+    assert world["db"].query(PresenceOverride).count() == 0
+    bare_client.put("/api/teacher/presence", json={"status": "PRESENT"}, headers=world["teacher1"])
+    assert status(world, settings) == ("PRESENT", "manual")  # 직접 출근해 재실을 누르면 그 전환이 우선
+
+
+def test_admin_sets_absence_and_it_applies_now(world, settings, bare_client):
+    w = world
+    at(2027, 3, 8, 8, 30)
+    ps.refresh_all(w["db"], settings)
+    w["db"].commit()
+    assert ps.get(w["db"], w["t1"].id).status == "PRESENT"
+    body = [{"weekday": 1, "from_period_no": None}, {"weekday": 3, "from_period_no": 10}]
+    assert bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=body, headers=w["teacher1"]).status_code == 403
+    r = bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=body, headers=w["admin"])
+    assert r.status_code == 200
+    t = next(x for x in r.json()["teachers"] if x["id"] == w["t1"].id)
+    assert t["absences"] == body
+    w["db"].expire_all()
+    assert (ps.get(w["db"], w["t1"].id).status, ps.get(w["db"], w["t1"].id).source) == ("AWAY", "absence")  # 바로 반영
+    snap = bare_client.get(f"/api/offices/{w['office'].id}/teachers", headers=w["kiosk"]).json()
+    assert next(x for x in snap if x["id"] == w["t1"].id)["callable"] is False
+    # 잘못된 값: 토요일, 같은 요일 두 번
+    bad = [{"weekday": 6, "from_period_no": None}]
+    assert bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=bad, headers=w["admin"]).status_code == 400
+    nope = [{"weekday": 1, "from_period_no": 99}]
+    assert bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=nope, headers=w["admin"]).status_code == 400
+    dup = [{"weekday": 1}, {"weekday": 1, "from_period_no": 3}]
+    assert bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=dup, headers=w["admin"]).status_code == 400
+    # 비우면 다시 출근
+    assert bare_client.put(f"/api/admin/teachers/{w['t1'].id}/absences", json=[], headers=w["admin"]).status_code == 200
+    w["db"].expire_all()
+    assert ps.get(w["db"], w["t1"].id).status == "PRESENT"

@@ -158,7 +158,7 @@ class CallModeIn(Strict):
 
 class PresenceOut(BaseModel):
     status: PresenceStatus
-    source: Literal["manual", "schedule", "agent", "hours", "lunch"]
+    source: Literal["manual", "schedule", "agent", "hours", "lunch", "absence"]
     call_mode: CallMode
     call_mode_source: Literal["instant", "rule", "default"]
     call_mode_expires_at: datetime | None = None

@@ -79,7 +79,7 @@ export function TeacherPage({ me }: { me: Me }) {
             <button className="on-success" aria-pressed={manual && pres?.status === "PRESENT"} disabled={busy}
               onClick={() => presenceAct("PRESENT")}>재실</button>
             <button aria-pressed={manual && pres?.status === "AWAY"} disabled={busy}
-              onClick={() => presenceAct("AWAY")}>부재</button>
+              onClick={() => presenceAct("AWAY")}>부재중</button>
           </div>
           {pres && <p className="muted">{presenceHint(pres)}</p>}
           <h2>호출 받기</h2>
@@ -87,10 +87,10 @@ export function TeacherPage({ me }: { me: Me }) {
             <button className="on-success" aria-pressed={t?.call_mode === "FREE"} disabled={busy}
               onClick={() => act(() => put("/teacher/call-mode", { mode: "FREE" }))}>Free</button>
             <button className="on-danger" aria-pressed={t?.call_mode === "DND"} disabled={busy}
-              onClick={() => act(() => put("/teacher/call-mode", { mode: "DND" }))}>방해 금지</button>
+              onClick={() => act(() => put("/teacher/call-mode", { mode: "DND" }))}>방해금지</button>
           </div>
           <p className="muted">
-            {t?.callable ? "학생이 지금 호출할 수 있어요." : "학생에게는 호출할 수 없다고 보여요."} 방해 금지로 바꾸면 기다리는 호출은 끝납니다.
+            {t?.callable ? "학생이 지금 호출할 수 있어요." : "학생에게는 호출할 수 없다고 보여요."} 방해금지로 바꾸면 기다리는 호출은 끝납니다.
           </p>
         </section>
 
@@ -141,7 +141,7 @@ export function TeacherPage({ me }: { me: Me }) {
   );
 }
 
-const STATUS_KO = { PRESENT: "재실", IN_CLASS: "수업 중", AWAY: "부재" } as const;
+const STATUS_KO = { PRESENT: "재실", IN_CLASS: "수업 중", AWAY: "부재중" } as const;
 
 function presenceHint(p: MyPresence): string {
   const now = STATUS_KO[p.status];
@@ -150,7 +150,8 @@ function presenceHint(p: MyPresence): string {
     return `직접 '${now}'(으)로 바꿨어요. ${until ? `${until}에 ` : ""}시간표대로 돌아갑니다.`;
   }
   if (p.source === "hours") return `지금은 근무 시간이 아니라서 '${now}'로 보여요.`;
-  if (p.source === "lunch") return "점심시간에는 기본이 '부재'예요. 식사 뒤 노트북을 쓰면 자동으로 '재실'이 되고, 프로그램이 없으면 '재실'을 눌러 주세요.";
+  if (p.source === "absence") return "관리자가 정한 결근 시간이라 '부재중'으로 보여요. 출근하셨다면 '재실'을 눌러 주세요.";
+  if (p.source === "lunch") return "점심시간에는 기본이 '부재중'이에요. 식사 뒤 노트북을 쓰면 자동으로 '재실'이 되고, 프로그램이 없으면 '재실'을 눌러 주세요.";
   if (p.status === "IN_CLASS") return "시간표상 수업 중이라 '수업 중'으로 보여요. 호출을 받으려면 '재실'을 누르세요.";
   return `시간표대로 '${now}'로 보여요. 수업 시간에는 자동으로 '수업 중'이 됩니다.`;
 }

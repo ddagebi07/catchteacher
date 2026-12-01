@@ -3,7 +3,7 @@ import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL } from "../api/types";
 import { ConnBanner, clockText, elapsed, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
-import { announce, announcementText, chime, hasKoreanVoice, onKoreanVoice, speak, ttsSupported, tryUnlock, voiceName } from "../components/sound";
+import { announce, announcementText, chime, hasKoreanVoice, onKoreanVoice, speak, ttsSupported, tryUnlock } from "../components/sound";
 import "./board.css";
 
 // 교무실 공용 화면(StanbyME 등, PLAN 6.0.1 /board): 표시 전용, 큰 글씨. 호출이 오면 크게 띄우고 알림음.
@@ -54,13 +54,6 @@ export function BoardPage() {
     <main className={`board-page${flash ? " flash" : ""}`}>
       <header className="board-head">
         <h1>{office?.name ?? "교무실"}</h1>
-        {(serverTts.current || (voice && voice !== "unsupported")) && (
-          <button className="btn board-test" title={serverTts.current ? "서버 음성(AWS Polly)" : voiceName() ?? undefined} onClick={async () => {
-            setSoundOk(await tryUnlock());
-            chime(1);
-            announce(announcementText({ teacher_name: "홍길동" }), serverTts.current ? "/board/tts/test" : null);
-          }}>🔊 음성 시험</button>
-        )}
         {voice === "no_korean" && !serverTts.current && (
           <span className="badge warning board-voice-note" title="이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있어요. 기기 설정에서 한국어 음성을 설치하거나, 서버 음성을 켜면 해결돼요.">
             한국어 음성 없음

@@ -83,3 +83,14 @@ def test_old_desks_shrink_around_their_center(tmp_path):
     with eng.connect() as c:
         rows = c.execute(text("SELECT x, y, w, h, rot FROM seats ORDER BY id")).all()
     assert rows == [(130, 148, 100, 96, 0), (910, 792, 60, 160, 90), (0, 0, 150, 120, 0)]
+
+
+def test_teacher_absences_table_created_once(tmp_path):
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "e5a1c9d3f726")
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM teacher_absences")).scalar() == 0

@@ -55,14 +55,14 @@ class Settings(BaseSettings):
     HEARTBEAT_INTERVAL_S: int = 30
     HEARTBEAT_TIMEOUT_S: int = 90
     IDLE_AWAY_S: int = 900
-    ESCALATION_STEP_S: int = 20  # 교사 PC에서 이 시간 동안 확인이 없으면 교무실 화면(사용자 지시 2026-12-01)
+    ESCALATION_STEP_S: int = 30  # 교사 PC에서 이 시간 동안 확인이 없으면 교무실 화면+음성(사용자 지시 2026-12-01, 20→30초)
     # 수업 시작 몇 분 전에 교사 PC 앱 팝업으로 장소를 알린다(0이면 끔).
     CLASS_NOTICE_LEAD_MIN: int = Field(3, ge=0, le=30)
     CALL_TTL_S: int = 180
     CALL_COOLDOWN_S: int = 180
     CALL_DAILY_LIMIT: int = 10
     # 교무실 공용 화면이 교사·학번을 소리 내어 읽는 조건(사용자 요청 2026-11-30).
-    # 음성 시점은 호출이 교무실 화면 단계에 온 때부터 센다(PC 20초 무응답 뒤, PLAN 3.3). 그 전에는 읽지 않는다.
+    # 음성 시점은 호출이 교무실 화면 단계에 온 때부터 센다(PC 30초 무응답 뒤, PLAN 3.3. PC 앱이 연결돼 있지 않은 선생님은 호출이 오는 즉시). 그 전에는 읽지 않는다.
     # immediate(기본, 사용자 지시 2026-12-01): 화면에 뜨는 순간 한 번 / unanswered: 화면 단계 뒤 DELAY초 동안 응답이 없으면
     # 읽는다(REPEAT>1이면 DELAY초마다 다시) / unreachable: 교사 화면이 연결되지 않았을 때만 / off
     BOARD_TTS_MODE: Literal["unanswered", "immediate", "unreachable", "off"] = "immediate"
