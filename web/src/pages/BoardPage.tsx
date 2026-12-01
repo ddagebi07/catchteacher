@@ -61,6 +61,11 @@ export function BoardPage() {
             announce(announcementText({ teacher_name: "홍길동" }), serverTts.current ? "/board/tts/test" : null);
           }}>🔊 음성 시험</button>
         )}
+        {voice === "no_korean" && !serverTts.current && (
+          <span className="badge warning board-voice-note" title="이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있어요. 기기 설정에서 한국어 음성을 설치하거나, 서버 음성을 켜면 해결돼요.">
+            한국어 음성 없음
+          </span>
+        )}
         <div className="board-clock">{clockText(now)}</div>
       </header>
       <ConnBanner conn={conn} />
@@ -71,7 +76,7 @@ export function BoardPage() {
       )}
 
       {voice === "unsupported" && !serverTts.current && <div className="banner warning">이 브라우저는 음성 안내를 지원하지 않아요. 알림음만 납니다.</div>}
-      {voice === "no_korean" && !serverTts.current && <div className="banner warning">이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있어요. 기기 설정에서 한국어 음성을 설치하면 해결돼요. (서버 음성을 켜면 기기와 상관없이 같은 목소리로 나와요.)</div>}
+      
 
       {calls.length > 0 ? (
         <section className={`board-calls n${Math.min(calls.length, 9)}`} aria-live="assertive">
@@ -85,7 +90,7 @@ export function BoardPage() {
           ))}
         </section>
       ) : (
-        !offline && snap && <SeatMap seats={seats} teachers={snap.teachers ?? []} big />
+        !offline && snap && <SeatMap seats={seats} teachers={snap.teachers ?? []} big fill />
       )}
     </main>
   );

@@ -6,7 +6,7 @@ import "./seatmap.css";
 /** 배치 좌표계: 0~1000, 캔버스 비율 16:10(서버 layout.CANVAS_ASPECT와 같음). */
 const ASPECT = 1.6;
 /** fill 모드에서 화면을 채우려고 가로·세로를 서로 다르게 늘리는 최대 배율. */
-const MAX_STRETCH = 1.6;
+const MAX_STRETCH = 2.4;
 /** fill 모드에서 자리 둘레에 남기는 여백(배치 좌표 단위). */
 const CROP_PAD = 16;
 /** 배치가 없을 때 격자 칸의 가로:세로 목표 비율. */
@@ -127,7 +127,7 @@ export function SeatMap({
             if (!t) {
               return (
                 <div key={s.id ?? i} className="seat fixture" style={style}>
-                  <span>{s.label}</span>
+                  <span style={{ "--n": s.label.length + 0.6 } as CSSProperties}>{s.label}</span>
                 </div>
               );
             }
@@ -157,10 +157,15 @@ function TeacherBox({
 }) {
   const v = statusView(t);
   const cls = `seat teacher tone-${v.tone}${fill ? " fill" : ""}${big ? " big" : ""}`;
+  // 글자는 상자 크기에 맞춰 줄어든다(--n: 글자 수 기준 폭). '재실 · 응답 어려움'은 두 줄로 나눠 잘리지 않게 한다.
+  const name = tName(t.name);
+  const lines = v.text.split(" · ");
   const body = (
     <>
-      <span className="seat-name">{tName(t.name)}</span>
-      <span className={`badge ${v.tone}`}>{v.text}</span>
+      <span className="seat-name" style={{ "--n": name.length + 0.9 } as CSSProperties}>{name}</span>
+      {lines.map((l) => (
+        <span key={l} className={`badge ${v.tone}`} style={{ "--n": l.length * 0.95 + 1.1 } as CSSProperties}>{l}</span>
+      ))}
       {t.note && <span className="seat-note">{t.note}</span>}
     </>
   );

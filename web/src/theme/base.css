@@ -68,7 +68,7 @@ button { font: inherit; cursor: pointer; }
 .banner.warning { background: var(--warning-bg); color: var(--warning-fg); }
 .banner.success { background: var(--success-bg); color: var(--success-fg); }
 
-.tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 4px 0; }
 .tabs button {
   min-height: var(--touch-min); padding: 0 18px; border-radius: var(--radius-pill); border: 0;
   background: var(--surface); color: var(--text-secondary); font-weight: 600; white-space: nowrap;
