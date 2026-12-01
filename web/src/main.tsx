@@ -61,7 +61,12 @@ function App() {
       <Route
         path="/teacher"
         element={
-          <DeviceGate kinds={["teacher_web", "teacher_app"]} title="교사 화면" hint="관리자가 'pair-code teacher 이름'으로 발급한 코드를 넣으세요.">
+          <DeviceGate
+            kinds={["teacher_web", "teacher_app"]}
+            title="교사 화면"
+            byName
+            hint="선생님 성명을 한글로 넣고 '연결'을 누르세요. 관리자에게 받은 등록 코드 8자리를 넣어도 됩니다."
+          >
             {(me) => <TeacherPage me={me} />}
           </DeviceGate>
         }

@@ -128,8 +128,11 @@ def _name_key(name: str) -> str:
     return "".join(name.split()).casefold()
 
 
-def pair_teacher_agent_by_name(db: Session, name: str, label: str, teacher_id: int | None) -> Issued:
-    """이름으로 교사 PC 등록(사용자 지시 2026-12-01). 명단에서 이름이 하나로 정해질 때만 등록한다."""
+NAME_PAIR_KINDS = {"agent": "teacher_agent", "web": "teacher_web", "app": "teacher_app"}
+
+
+def pair_teacher_by_name(db: Session, name: str, label: str, teacher_id: int | None, client: str = "agent") -> Issued:
+    """이름으로 교사 기기 등록(PC 앱·휴대폰 웹·교사 앱, 사용자 지시 2026-12-01). 명단에서 이름이 하나로 정해질 때만 등록한다."""
     key = _name_key(name)
     teachers = [t for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all() if _name_key(t.name) == key]
     if teacher_id is not None:
@@ -140,7 +143,11 @@ def pair_teacher_agent_by_name(db: Session, name: str, label: str, teacher_id: i
         offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
         choices = [{"teacher_id": t.id, "name": t.name, "office": offices.get(t.office_id, "")} for t in teachers]
         raise ApiError(409, "ambiguous_name", "같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.", extra={"choices": choices})
-    return _create_device(db, "teacher_agent", teachers[0].id, teachers[0].office_id, label)
+    teacher = teachers[0]
+    if client != "agent" and teacher.is_admin:
+        # 웹·앱 기기는 관리 화면을 열 수 있다. 이름만으로는 관리자 권한을 받은 선생님으로 들어오지 못하게 한다.
+        raise ApiError(403, "code_required", "관리자 권한이 있는 선생님은 등록 코드로 연결해 주세요.")
+    return _create_device(db, NAME_PAIR_KINDS[client], teacher.id, teacher.office_id, label)
 
 
 def validate_student_id(settings: Settings, student_id: str) -> str:

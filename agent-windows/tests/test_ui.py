@@ -249,3 +249,91 @@ def test_pair_dialog_accepts_korean_name_or_code(qapp):
     d._on_edit("ab2c 3d4e")
     assert d.code.text() == "AB2C3D4E" and d.ok.isEnabled()
     d.deleteLater()
+
+
+def test_waitlist_raises_calls_tab_count_and_done_lowers_it(qapp):
+    b, p = make(qapp)
+    b.create_test_waitlist()
+    b.create_test_waitlist()
+    assert p.tab_buttons[1].text() == "호출 2"
+    b.waitlist_done(b.state.waitlist[0].id)
+    assert p.tab_buttons[1].text() == "호출 1"
+    b.waitlist_done(b.state.waitlist[0].id)
+    assert p.tab_buttons[1].text() == "호출"
+
+
+def test_alert_progress_bar_runs_over_30_seconds(qapp):
+    from datetime import datetime, timedelta, timezone
+
+    from catchteacher_agent.ui.alert import PROGRESS_STEPS, WAIT_S, AlertWindow, progress_value
+
+    t0 = datetime(2026, 12, 1, 5, 0, tzinfo=timezone.utc)
+    assert WAIT_S == 30
+    assert progress_value(t0, t0) == 0
+    assert progress_value(t0, t0 + timedelta(seconds=15)) == PROGRESS_STEPS // 2
+    assert progress_value(t0, t0 + timedelta(seconds=30)) == PROGRESS_STEPS
+    assert progress_value(t0, t0 + timedelta(seconds=300)) == PROGRESS_STEPS  # 넘으면 가득 찬 채
+    assert progress_value(t0, t0 - timedelta(seconds=5)) == 0  # 시계가 어긋나도 음수는 없다
+
+    b, p = make(qapp)
+    b.create_test_call()
+    a = AlertWindow(b.respond, lambda: None)
+    a.show_call(b.state.pending[0], 1)
+    assert a.bar.maximum() == PROGRESS_STEPS and a.bar.height() <= 3
+    a.show()
+    a.hide()
+    assert not a._bar_timer.isActive()  # 닫으면 타이머도 멈춘다
+    a.deleteLater()
+
+
+def test_decline_switches_status_to_dnd_in_demo(qapp):
+    b, p = make(qapp)
+    b.create_test_call()
+    p.cards[0].buttons[1].click()  # '어려움'
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert b.state.call_mode == "DND" and not b.state.callable
+    assert p.mode_buttons["dnd"].isChecked()
+
+
+def test_lunch_ask_text_and_show_ms():
+    from datetime import datetime
+
+    from catchteacher_agent.ui.lunch import MAX_SHOW_MS, ask_text, show_ms
+
+    title, body = ask_text({"until": "13:40"})
+    assert title == "학생 호출을 허용하시겠어요?" and "13:40까지" in body
+    now = datetime(2027, 3, 8, 13, 10)
+    assert show_ms({"until": "13:40"}, now) == 30 * 60_000
+    assert show_ms({"until": "13:00"}, now) == 0
+    assert show_ms({}, now) == MAX_SHOW_MS
+
+
+def test_lunch_ask_buttons_answer(qapp):
+    from datetime import datetime
+
+    from catchteacher_agent.ui.lunch import LunchAskWindow
+
+    got = []
+    w = LunchAskWindow(got.append)
+    w.show_ask({"until": "13:40"}, datetime(2027, 3, 8, 13, 10))
+    w.show()
+    w.yes_btn.click()
+    assert got == [True] and not w.isVisible()
+    w.show()
+    w.no_btn.click()
+    assert got == [True, False] and not w.isVisible()
+    w.deleteLater()
+
+
+def test_server_backend_emits_lunch_ask_only_for_me(qapp):
+    from catchteacher_agent.server_backend import ServerBackend
+
+    b = ServerBackend("https://x.example", "tok", "예시")
+    b.teacher_id = 7
+    got = []
+    b.lunch_ask.connect(got.append)
+    b._on_event("lunch.ask", {"teacher_id": 8, "until": "13:40"})
+    b._on_event("lunch.ask", {"teacher_id": 7, "until": "13:40"})
+    assert len(got) == 1
+    b.stop()
+    b.deleteLater()

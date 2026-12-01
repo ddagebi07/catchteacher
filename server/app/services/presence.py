@@ -1,8 +1,8 @@
 """교사 상태(PLAN 3.1).
 
 재실(status)은 evaluate()가 정한다: 수동 전환(override) > 근무 시간 밖·휴일(AWAY) > 요일별 결근(AWAY, source absence) > 수업 교시(IN_CLASS) > 점심 > 노트북 신호.
-점심(교시표의 kind=lunch)은 기본이 부재다(사용자 지시 2026-12-01). 식사 뒤 돌아오면 재실로 바뀐다: 노트북 프로그램이 점심 시작
-뒤에 사용(키보드·마우스) 신호를 보내면 자동으로, 프로그램이 없으면 교사가 직접 '재실'을 누른다(수동 전환은 점심이 끝날 때까지).
+점심(교시표의 kind=lunch)은 기본이 부재다(사용자 지시 2026-12-01). 식사 뒤 돌아오면 교사가 직접 '재실'을 누른다(수동 전환은 점심이
+끝날 때까지). 노트북 프로그램이 PC 사용을 5분 보면 허용 여부를 묻는다(services/lunch_ask). 자동으로 재실이 되지는 않는다.
 노트북 프로그램을 쓰지 않는 선생님(신호가 한 번도 없음)은 근무 시간의 수업 아닌 칸에서 재실로 본다
 (사용자 지시 2026-12-01: 시간표에 맞춰 자동 전환). 수동 전환은 다음 교시 경계에서 끝나고 자동으로 돌아간다.
 스케줄러가 10초마다 refresh_all()로 다시 계산하고, 바뀐 교사만 알린다.
@@ -62,7 +62,7 @@ def evaluate(
     if teaching:
         return "IN_CLASS", "schedule"
     if ctx.period is not None and ctx.period.kind == "lunch":
-        return ("PRESENT", "agent") if _back_from_lunch(now, ctx.period, signal, settings) else ("AWAY", "lunch")
+        return "AWAY", "lunch"  # 돌아왔는지는 PC 앱이 "호출을 허용하시겠어요?"로 묻는다(services/lunch_ask)
     if signal is None:
         # 노트북 프로그램을 쓰지 않는 선생님: 시간표대로(사용자 지시 2026-12-01)
         return "PRESENT", "schedule"
@@ -72,18 +72,6 @@ def evaluate(
     if signal.idle_seconds >= settings.IDLE_AWAY_S:
         return "AWAY", "agent"
     return "PRESENT", "agent"
-
-
-def _back_from_lunch(now: datetime, period, signal: AgentSignal | None, settings: Settings) -> bool:
-    """점심 시작 뒤에 노트북을 쓴 흔적이 있고 지금도 자리에 있으면 돌아온 것으로 본다."""
-    if signal is None:
-        return False
-    if (now - signal.received_at).total_seconds() > settings.HEARTBEAT_TIMEOUT_S or signal.suspended or signal.locked:
-        return False
-    if signal.idle_seconds >= settings.IDLE_AWAY_S:
-        return False
-    start = datetime.combine(now.astimezone(clock.TZ).date(), period.start_time, tzinfo=clock.TZ)
-    return signal.received_at - timedelta(seconds=signal.idle_seconds) >= start
 
 
 def recompute(db: Session, teacher: Teacher, settings: Settings) -> State:

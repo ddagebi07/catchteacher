@@ -14,6 +14,7 @@ export function DeviceGate({
   allow,
   title,
   hint,
+  byName,
   children,
 }: {
   kinds: DeviceKind[];
@@ -21,12 +22,16 @@ export function DeviceGate({
   allow?: (me: Me) => boolean;
   title: string;
   hint: string;
+  /** 선생님 화면: 성명(한글)으로도 등록할 수 있다(사용자 지시 2026-12-01, 내부 전용). 한글이 있으면 성명, 아니면 코드로 본다. */
+  byName?: boolean;
   children: (me: Me) => ReactNode;
 }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // 같은 이름의 선생님이 여럿일 때 고르게 한다
+  const [choices, setChoices] = useState<{ teacher_id: number; name: string; office: string }[] | null>(null);
   // 서버가 닿지 않기 시작한 시각(null이면 정상)
   const [downSince, setDownSince] = useState<number | null>(null);
 
@@ -63,43 +68,64 @@ export function DeviceGate({
   if (me === undefined) return <div className="page muted">불러오는 중…</div>;
   if (me && (kinds.includes(me.device_kind) || allow?.(me))) return <>{children(me)}</>;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const isName = byName === true && /[\u3131-\u318e\uac00-\ud7a3]/.test(code);
+  const submit = async (e: React.FormEvent | null, teacherId?: number) => {
+    e?.preventDefault();
     setBusy(true);
     setErr("");
     try {
-      await post("/devices/pair", { code, label: title, client: "web" });
+      if (isName) {
+        await post("/devices/pair-by-name", { name: code.trim(), label: title, client: "web", ...(teacherId ? { teacher_id: teacherId } : {}) });
+      } else {
+        await post("/devices/pair", { code, label: title, client: "web" });
+      }
       setCode("");
+      setChoices(null);
       await load();
     } catch (e2) {
       if (isServerDown(e2)) setDownSince(Date.now());
+      else if (e2 instanceof ApiError && e2.code === "ambiguous_name" && e2.choices?.length) setChoices(e2.choices);
       else setErr(e2 instanceof ApiError ? e2.message : "등록하지 못했습니다.");
     } finally {
       setBusy(false);
     }
   };
+  const ready = isName ? code.trim().length >= 2 : code.replace(/[-\s]/g, "").length === 8;
 
   return (
     <main className="page">
       <div className="topbar"><h1>{title} 등록</h1></div>
-      <form className="card stack" onSubmit={submit}>
+      <form className="card stack" onSubmit={(e) => submit(e)}>
         {me && <div className="banner warning">이 기기는 다른 용도({me.device_kind})로 등록되어 있습니다. 새 코드를 넣으면 바뀝니다.</div>}
         <p className="muted">{hint}</p>
         <label className="stack">
-          <span>등록 코드 8자리</span>
+          <span>{byName ? "선생님 성명 (또는 등록 코드 8자리)" : "등록 코드 8자리"}</span>
           <input
             className="input"
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            maxLength={9}
+            onChange={(e) => {
+              setCode(byName ? e.target.value : e.target.value.toUpperCase());
+              setChoices(null);
+            }}
+            maxLength={byName ? 30 : 9}
             autoComplete="off"
-            autoCapitalize="characters"
-            placeholder="ABCD-EFGH"
-            aria-label="등록 코드"
+            autoCapitalize={byName ? "none" : "characters"}
+            placeholder={byName ? "예: 홍길동" : "ABCD-EFGH"}
+            aria-label={byName ? "성명 또는 등록 코드" : "등록 코드"}
           />
         </label>
+        {choices && (
+          <div className="stack" role="group" aria-label="같은 이름의 선생님">
+            <p className="muted">같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.</p>
+            {choices.map((c) => (
+              <button type="button" key={c.teacher_id} className="btn block" disabled={busy} onClick={() => submit(null, c.teacher_id)}>
+                {c.name} · {c.office}
+              </button>
+            ))}
+          </div>
+        )}
         {err && <div className="banner danger" role="alert">{err}</div>}
-        <button className="btn primary" disabled={busy || code.replace(/[-\s]/g, "").length !== 8}>등록</button>
+        <button className="btn primary" disabled={busy || !ready}>{byName ? "연결" : "등록"}</button>
       </form>
     </main>
   );

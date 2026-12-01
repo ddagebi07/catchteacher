@@ -67,7 +67,7 @@ flowchart LR
 | `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
 | `POST /api/students/unregister` | student | ✅ |
 | `POST /api/devices/pair` | 미인증 | ✅ |
-| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 PC가 이름으로 등록. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
+| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 기기(PC 앱·휴대폰 웹 `client=web`·교사 앱)가 이름으로 등록. 관리자 권한이 있는 선생님은 web·app에서 403 `code_required`. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
 | `GET /api/me` | 모든 기기 | ✅ |
 | `GET /api/offices` | 모든 기기 | ✅ |
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ 재실은 시간표·근무 시간 자동 판정(10초마다)과 교사 수동 전환 |
@@ -99,7 +99,7 @@ flowchart LR
 | `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
 | `GET /api/board/tts/calls/{id}` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |
-| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 교사 기기는 생성 즉시 `call.created`(목록). 알림 단계(PLAN 3.3: PC → 휴대폰 → 교무실 화면, 45초 간격)마다 그 채널에 `call.alert`. 공용 화면은 화면 단계에 온 호출만 보이고, 음성 안내 시점에 `call.announce`. 교사 PC 앱에는 수업 시작 `TC_CLASS_NOTICE_LEAD_MIN`분(기본 3) 전에 `class.upcoming {teacher_id, period_no, label, start, minutes, place}`를 교시마다 한 번 |
+| `GET /api/stream`, `GET /api/snapshot` | 모든 기기 | ✅ 기기 종류별 내용, 20초 keepalive. 교사 기기는 생성 즉시 `call.created`(목록). 알림 단계(PLAN 3.3: PC → 휴대폰 → 교무실 화면, 45초 간격)마다 그 채널에 `call.alert`. 공용 화면은 화면 단계에 온 호출만 보이고, 음성 안내 시점에 `call.announce`. 교사 PC 앱에는 수업 시작 `TC_CLASS_NOTICE_LEAD_MIN`분(기본 3) 전에 `class.upcoming {teacher_id, period_no, label, start, minutes, place}`를 교시마다 한 번, 점심에 PC를 `TC_LUNCH_ASK_AFTER_MIN`분(기본 5) 연속 쓰면 `lunch.ask {teacher_id, until}`을 점심마다 한 번 |
 | `POST /api/teacher/phone-code` | teacher_agent | ⏳ (M5) |
 | `GET /api/push/public-key`, `POST·DELETE /api/push/subscriptions` | teacher_web, student_web | ⏳ (M6) |
 | `POST·DELETE /api/push/fcm` | teacher_app | ⏳ (M7b) |
