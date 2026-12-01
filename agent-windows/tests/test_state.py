@@ -13,17 +13,15 @@ def call(i, status="PENDING", responded=False, minutes=0):
 
 
 def test_colors_follow_server_values():
-    assert icon_color(ViewState(True, "PRESENT", "FREE", True)) == "blue"
-    assert icon_color(ViewState(True, "PRESENT", "DND", False)) == "red"
-    assert icon_color(ViewState(True, "IN_CLASS", "FREE", False)) == "red"
-    # 재실·Free지만 서버가 호출 불가라고 하면(응답 어려움) 적색
-    assert icon_color(ViewState(True, "PRESENT", "FREE", False)) == "red"
-    assert icon_color(ViewState(True, "AWAY", "FREE", False)) == "gray"
-    assert icon_color(ViewState(True, "AWAY", "DND", False)) == "gray"
+    assert icon_color(ViewState(True, "PRESENT", True)) == "blue"
+    assert icon_color(ViewState(True, "IN_CLASS", False)) == "red"
+    # 재실이지만 서버가 호출 불가라고 하면 적색
+    assert icon_color(ViewState(True, "PRESENT", False)) == "red"
+    assert icon_color(ViewState(True, "AWAY", False)) == "gray"
 
 
 def test_count_is_pending_plus_unseen_missed():
-    st = ViewState(True, "PRESENT", "FREE", True, calls=(
+    st = ViewState(True, "PRESENT", True, calls=(
         call(1), call(2, "EXPIRED"), call(3, "CANCELLED"), call(4, "UNAVAILABLE"),
         call(5, "DECLINED", responded=True), call(6, "ACCEPTED_NOW", responded=True),
     ), seen_missed=frozenset({"c3"}))
@@ -33,7 +31,7 @@ def test_count_is_pending_plus_unseen_missed():
 
 
 def test_disconnected_hides_state_and_count():
-    st = ViewState(False, "PRESENT", "FREE", True, calls=(call(1),))
+    st = ViewState(False, "PRESENT", True, calls=(call(1),))
     spec = icon_spec(st)
     assert spec.hollow and spec.color == "gray" and spec.count == 0
     assert status_line(st) == "연결 중입니다 · 잠시만 기다려 주세요"
@@ -44,10 +42,9 @@ def test_badge_text():
 
 
 def test_status_line():
-    st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1), call(2, "EXPIRED")))
+    st = ViewState(True, "PRESENT", True, calls=(call(1), call(2, "EXPIRED")))
     assert status_line(st) == "재실 · 호출 가능 · 대기 호출 1건 · 부재중 1건"
     assert status_line(ViewState(True, "IN_CLASS")) == "수업 중 · 호출 불가"
-    assert status_line(ViewState(True, "PRESENT", "DND")) == "재실 · 방해 금지"
 
 
 def test_mask_student():
