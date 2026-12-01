@@ -60,8 +60,11 @@ def _in(col: str, values: tuple[str, ...]) -> str:
 
 class Office(Base):
     __tablename__ = "offices"
+    __table_args__ = (UniqueConstraint("school_id", "name", name="uq_offices_school_name"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(50), unique=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
+    name: Mapped[str] = mapped_column(String(50))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # 위치 안내(예: "2층"). 키오스크 '업무로 찾기'에서 'O교무실(2층)의 OOOT께 방문하세요'에 쓴다(2026-12-01).
     location: Mapped[str | None] = mapped_column(String(50), default=None)
@@ -69,8 +72,10 @@ class Office(Base):
 
 class Teacher(Base):
     __tablename__ = "teachers"
-    __table_args__ = (Index("uq_teachers_timetable_name", "timetable_name", unique=True),)
+    __table_args__ = (Index("uq_teachers_timetable_name", "school_id", "timetable_name", unique=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
     name: Mapped[str] = mapped_column(String(50))
     auto_approve: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -85,6 +90,9 @@ class Teacher(Base):
 
 
 class Student(Base):
+    """학번 목록. 학번은 학교마다 겹칠 수 있으므로 여기에는 학교가 없고, 학교별 차단은 student_blocks에 둔다(T1).
+    blocked 열은 T1 전의 차단 표시로, 더 쓰지 않는다(표를 다시 만들지 않으려고 남김)."""
+
     __tablename__ = "students"
     student_id: Mapped[str] = mapped_column(String(20), primary_key=True)
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -95,6 +103,8 @@ class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (CheckConstraint(_in("kind", DEVICE_KINDS), name="ck_devices_kind"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     kind: Mapped[str] = mapped_column(String(20))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"))
@@ -108,12 +118,16 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 서버 운영자(T1): 관리자 기기 중 학교를 추가할 수 있는 기기. 서버에서 `teachercall operator`로만 정한다.
+    operator: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class PairingCode(Base):
     __tablename__ = "pairing_codes"
     __table_args__ = (CheckConstraint(_in("kind", PAIRING_KINDS), name="ck_pairing_kind"),)
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     code_hash: Mapped[str] = mapped_column(String(64), unique=True)
     kind: Mapped[str] = mapped_column(String(20))
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"))
@@ -155,12 +169,14 @@ class CallOverride(Base):
 class Period(Base):
     __tablename__ = "periods"
     __table_args__ = (
-        UniqueConstraint("weekday", "period_no"),
+        UniqueConstraint("school_id", "weekday", "period_no", name="uq_periods_school_weekday_no"),
         CheckConstraint("weekday BETWEEN 1 AND 7", name="ck_periods_weekday"),
         CheckConstraint(_in("kind", PERIOD_KINDS), name="ck_periods_kind"),
         CheckConstraint("start_time < end_time", name="ck_periods_order"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     weekday: Mapped[int] = mapped_column(Integer)
     period_no: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(10))
@@ -212,6 +228,7 @@ class CalendarDay(Base):
     __table_args__ = (
         CheckConstraint("type IN ('holiday', 'use_weekday')", name="ck_cal_type"),
     )
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), primary_key=True)
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     type: Mapped[str] = mapped_column(String(15))
     use_weekday: Mapped[int | None] = mapped_column(Integer)
@@ -226,6 +243,7 @@ class Call(Base):
         CheckConstraint("level BETWEEN 0 AND 3", name="ck_calls_level"),
         Index(
             "uq_calls_pending_student",
+            "school_id",
             "student_id",
             unique=True,
             sqlite_where=text("status = 'PENDING'"),
@@ -234,6 +252,8 @@ class Call(Base):
         Index("ix_calls_next_escalation", "next_escalation_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # 교사의 학교(T1). 학번은 학교마다 겹치므로 학생별 제한(대기 호출, 하루 한도)은 학교 안에서 센다.
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     student_id: Mapped[str] = mapped_column(ForeignKey("students.student_id"))
     teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
     category: Mapped[str] = mapped_column(String(10))
@@ -377,6 +397,8 @@ class Duty(Base):
 
     __tablename__ = "duties"
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 학교(한 서버에 여러 학교, docs/EBOARD_PLAN.md 10장 T1)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
     category: Mapped[str] = mapped_column(String(50))
     name: Mapped[str] = mapped_column(String(100))
     sort: Mapped[int] = mapped_column(Integer, default=0)
@@ -412,9 +434,19 @@ ANNOUNCEMENT_SCOPES = ("school", "grade", "class")
 CLASSROOM_MODES = ("ticker", "full", "off")
 
 
+class StudentBlock(Base):
+    """학교별 학번 차단(T1). 같은 학번이라도 다른 학교에서는 막히지 않는다."""
+
+    __tablename__ = "student_blocks"
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
 class School(Base):
-    """학교. 한 서버에 여러 학교를 둔다(사용자 결정 2026-12-01). 전자칠판 기능의 표는 처음부터 school_id로 나눈다.
-    기존 표(교무실·교사·시간표·기기 등)에 학교를 넣는 일은 docs/EBOARD_PLAN.md 10장의 별도 단계(T1)."""
+    """학교. 한 서버에 여러 학교를 둔다(사용자 결정 2026-12-01).
+    교무실·교사·기기·교시표·학사일정·업무와 전자칠판 표는 school_id로 나뉜다(T1). 교사에 딸린 표(시간표, 호출,
+    상담 시간 등)는 교사의 학교를 따른다. 기기는 자기 학교의 자료만 보고 바꾼다."""
 
     __tablename__ = "schools"
     id: Mapped[int] = mapped_column(primary_key=True)

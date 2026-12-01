@@ -10,7 +10,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import SiteSetting
+from app.models import School, SiteSetting
+
+# 학교 이름은 schools.name에 둔다(학교 추가 화면과 같은 값, T1). 화면에는 다른 설정과 함께 보인다.
+SCHOOL_NAME = "school_name"
 
 # 키 → (빈 기본값, 설명)
 KEYS: dict[str, tuple[Any, str]] = {
@@ -26,12 +29,17 @@ KEYS: dict[str, tuple[Any, str]] = {
 def get_all(db: Session, school_id: int) -> dict[str, Any]:
     out = {k: default for k, (default, _desc) in KEYS.items()}
     for row in db.scalars(select(SiteSetting).where(SiteSetting.school_id == school_id)).all():
-        if row.key in KEYS:
+        if row.key in KEYS and row.key != SCHOOL_NAME:
             out[row.key] = row.value
+    school = db.get(School, school_id)
+    out[SCHOOL_NAME] = school.name if school is not None else ""
     return out
 
 
 def get(db: Session, school_id: int, key: str) -> Any:
+    if key == SCHOOL_NAME:
+        school = db.get(School, school_id)
+        return school.name if school is not None else ""
     row = db.get(SiteSetting, (school_id, key))
     return row.value if row is not None else KEYS[key][0]
 
@@ -39,6 +47,11 @@ def get(db: Session, school_id: int, key: str) -> Any:
 def update(db: Session, school_id: int, values: dict[str, Any]) -> dict[str, Any]:
     for k, v in values.items():
         if k not in KEYS:
+            continue
+        if k == SCHOOL_NAME:
+            school = db.get(School, school_id)
+            if school is not None:
+                school.name = " ".join(str(v or "").split())[:50]
             continue
         row = db.get(SiteSetting, (school_id, k))
         if row is None:

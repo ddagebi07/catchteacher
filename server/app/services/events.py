@@ -27,6 +27,7 @@ class Subscriber:
     closed: bool = False
     classroom_id: int | None = None  # 학급 전자칠판(kind='classroom')
     student_id: str | None = None  # 학생 개인 기기(student_web)
+    school_id: int = 0  # 기기의 학교(T1). 0이면 학교별 이벤트를 받지 않는다.
 
 
 Target = Callable[[Subscriber], bool]
@@ -94,8 +95,9 @@ DISPLAY = {"office_monitor", "board"}
 TEACHER = {"teacher_agent", "teacher_web", "teacher_app"}
 
 
-def everyone(_s: Subscriber) -> bool:
-    return True
+def school(school_id: int) -> Target:
+    """그 학교의 모든 화면(T1). 학교 사이에는 이벤트가 오가지 않는다."""
+    return lambda s: s.school_id == school_id
 
 
 def teacher_devices(teacher_id: int) -> Target:
@@ -127,15 +129,15 @@ def classroom_boards(classroom_id: int) -> Target:
     return lambda s: s.kind == "classroom" and s.classroom_id == classroom_id
 
 
-def all_classroom_boards(s: Subscriber) -> bool:
-    return s.kind == "classroom"
+def all_classroom_boards(school_id: int) -> Target:
+    return lambda s: s.kind == "classroom" and s.school_id == school_id
 
 
-def student_devices(student_id: str) -> Target:
-    """학생 개인 기기(학생 호출 1단계). 학생 웹·앱이 생기면 여기로 받는다."""
-    return lambda s: s.kind == "student_web" and s.student_id == student_id
+def student_devices(school_id: int, student_id: str) -> Target:
+    """학생 개인 기기(학생 호출 1단계). 학번은 학교 안에서만 유일하다."""
+    return lambda s: s.kind == "student_web" and s.school_id == school_id and s.student_id == student_id
 
 
-def staff(s: Subscriber) -> bool:
+def staff(school_id: int) -> Target:
     """교직원 화면(교사 기기·관리자). 칠판 상태 목록 갱신용."""
-    return s.kind in STAFF
+    return lambda s: s.kind in STAFF and s.school_id == school_id

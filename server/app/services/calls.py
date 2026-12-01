@@ -17,7 +17,7 @@ from app import clock
 from app.config import Settings
 from app.db import queue_event
 from app.errors import ApiError
-from app.models import Call, Device, Student, Teacher
+from app.models import Call, Device, Student, StudentBlock, Teacher
 from app.security import mask_student_id
 from app.services import events
 from app.services import presence as presence_service
@@ -57,6 +57,11 @@ def _targets(call: Call, teacher: Teacher) -> events.Target:
     )
 
 
+def is_blocked(db: Session, school_id: int, student_id: str) -> bool:
+    """학교별 학번 차단(T1)."""
+    return db.get(StudentBlock, (school_id, student_id)) is not None
+
+
 def notify_closed(db: Session, call: Call) -> None:
     teacher = db.get(Teacher, call.teacher_id)
     queue_event(db, "call.closed", to_dict(call, teacher), _targets(call, teacher))
@@ -74,21 +79,24 @@ def create(
 ) -> Call:
     now = clock.now()
     teacher = db.get(Teacher, teacher_id)
-    if teacher is None or not teacher.active:
+    # 호출하는 기기와 같은 학교의 선생님만(T1)
+    if teacher is None or not teacher.active or teacher.school_id != origin.school_id:
         raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    sid = teacher.school_id
     student = db.get(Student, student_id)
-    # 1. 학생 차단
-    if student is not None and student.blocked:
+    # 1. 학생 차단(학교별)
+    if is_blocked(db, sid, student_id):
         raise ApiError(403, "student_blocked", "지금은 호출할 수 없습니다. 담당 선생님께 문의하세요.")
     # 2. 교사 호출 가능
     if not presence_service.get(db, teacher.id).callable_for(teacher):
         raise ApiError(409, "teacher_unavailable", "지금은 선생님을 호출할 수 없습니다.")
     # 3. 진행 중 호출
-    if db.scalar(select(Call.id).where(Call.student_id == student_id, Call.status == "PENDING")):
+    if db.scalar(select(Call.id).where(Call.school_id == sid, Call.student_id == student_id, Call.status == "PENDING")):
         raise ApiError(409, "call_in_progress", "이미 기다리는 호출이 있습니다.")
     # 4. 재호출 대기: 같은 교사, 직전 호출이 끝난 시각부터(기본안 B5: UNAVAILABLE 제외)
     last_end = db.scalar(
         select(func.max(Call.responded_at)).where(
+            Call.school_id == sid,
             Call.student_id == student_id,
             Call.teacher_id == teacher.id,
             Call.status.in_(TERMINAL_FOR_COOLDOWN),
@@ -101,7 +109,8 @@ def create(
     # 5. 일일 한도(서울 자정 기준, 기본안 B7)
     day_start = clock.local_midnight_utc(clock.local_now().date())
     today = db.scalar(
-        select(func.count()).select_from(Call).where(Call.student_id == student_id, Call.created_at >= day_start)
+        select(func.count()).select_from(Call).where(Call.school_id == sid, Call.student_id == student_id,
+                                                     Call.created_at >= day_start)
     )
     if today >= settings.CALL_DAILY_LIMIT:
         raise ApiError(429, "daily_limit", "오늘 호출할 수 있는 횟수를 모두 썼습니다.")
@@ -117,6 +126,7 @@ def create(
         db.flush()  # 관계를 정의하지 않았으므로 학생 행을 먼저 넣는다(외래키)
     call = Call(
         id=str(uuid.uuid4()),
+        school_id=sid,
         student_id=student_id,
         teacher_id=teacher.id,
         category=category,

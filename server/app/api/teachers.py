@@ -46,17 +46,18 @@ def callable_now(p: Presence | None, t: Teacher) -> bool:
 
 
 @router.get("/offices", response_model=list[OfficeOut], summary="교무실 목록")
-def offices(_: Auth = Depends(require()), db: Session = Depends(get_session)) -> list[OfficeOut]:
-    rows = db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name)).all()
+def offices(auth: Auth = Depends(require()), db: Session = Depends(get_session)) -> list[OfficeOut]:
+    rows = db.scalars(select(Office).where(Office.school_id == auth.school_id, Office.active.is_(True))
+                      .order_by(Office.name)).all()
     return [OfficeOut(id=o.id, name=o.name) for o in rows]
 
 
 @router.get("/offices/{office_id}/teachers", response_model=list[TeacherStatusOut], summary="교무실의 교사 상태")
 def office_teachers(
-    office_id: int, _: Auth = Depends(require()), db: Session = Depends(get_session)
+    office_id: int, auth: Auth = Depends(require()), db: Session = Depends(get_session)
 ) -> list[TeacherStatusOut]:
     office = db.get(Office, office_id)
-    if office is None or not office.active:
+    if office is None or not office.active or office.school_id != auth.school_id:
         raise ApiError(404, "not_found", "교무실을 찾을 수 없습니다.")
     rows = db.execute(
         select(Teacher, Presence)
@@ -65,7 +66,7 @@ def office_teachers(
         .order_by(Teacher.name)
     ).all()
     # 재실 판정(M2)이 아직 없으면 presence 행이 없다. 그때는 부재·Free로 보여 준다.
-    lv = presence_service.live(db, get_settings())
+    lv = presence_service.live(db, auth.school_id, get_settings())
     return [
         TeacherStatusOut(
             id=t.id,

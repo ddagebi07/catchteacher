@@ -114,13 +114,13 @@ def test_refresh_only_reports_changes(world, settings):
 def test_next_boundary_includes_work_hours(world, settings):
     db = world["db"]
     at(2027, 3, 8, 7, 0)
-    assert schedule.next_boundary(db, clock.now(), "08:00", "17:00") == datetime(2027, 3, 7, 23, 0, tzinfo=UTC)
+    assert schedule.next_boundary(db, 1, clock.now(), "08:00", "17:00") == datetime(2027, 3, 7, 23, 0, tzinfo=UTC)
     at(2027, 3, 6, 10, 0)  # 토: 근무일 아님 → 그날 끝
-    assert schedule.next_boundary(db, clock.now(), "08:00", "17:00") == datetime(2027, 3, 6, 14, 59, 59, tzinfo=UTC)
+    assert schedule.next_boundary(db, 1, clock.now(), "08:00", "17:00") == datetime(2027, 3, 6, 14, 59, 59, tzinfo=UTC)
 
 
 def _ctx(in_hours=True):
-    return schedule.Context(in_hours=in_hours, weekday=1, period=None)
+    return schedule.Context(in_hours=in_hours, weekday=1, period=None, school_id=1)
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_lunch_manual_present_lasts_until_lunch_ends(world, settings):
 
 def _lunch_ctx():
     p = SimpleNamespace(kind="lunch", start_time=time(12, 50), end_time=time(13, 40), period_no=9)
-    return schedule.Context(in_hours=True, weekday=1, period=p)
+    return schedule.Context(in_hours=True, weekday=1, period=p, school_id=1)
 
 
 def _signal(now, *, age=5, idle=0, locked=False):
@@ -192,7 +192,7 @@ def test_lunch_stays_away_even_with_pc_activity(settings):
 
 def test_lunch_outside_work_hours_is_hours_not_lunch(settings):
     now = datetime(2027, 3, 8, 13, 10, tzinfo=KST)
-    ctx = schedule.Context(in_hours=False, weekday=1, period=_lunch_ctx().period)
+    ctx = schedule.Context(in_hours=False, weekday=1, period=_lunch_ctx().period, school_id=1)
     assert ps.evaluate(now, None, ctx, False, None, settings) == ("AWAY", "hours")
 
 

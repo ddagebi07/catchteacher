@@ -38,6 +38,7 @@ class Health(BaseModel):
 class StudentRegisterIn(Strict):
     student_id: str = Field(max_length=20)
     shared: bool = False
+    school_id: int | None = Field(default=None, description="한 서버에 학교가 여럿일 때만 필요(GET /schools)")
 
 
 class PairIn(Strict):
@@ -76,6 +77,11 @@ class TeacherRef(BaseModel):
     office_id: int
 
 
+class SchoolRef(BaseModel):
+    id: int
+    name: str
+
+
 class MeOut(BaseModel):
     device_kind: DeviceKind
     label: str
@@ -86,6 +92,8 @@ class MeOut(BaseModel):
     office: OfficeRef | None = None
     can_admin: bool = False  # 관리 화면을 쓸 수 있는지(관리자 기기 또는 관리자 권한을 받은 선생님)
     classroom: ClassroomRef | None = None  # 학급 전자칠판
+    school: SchoolRef | None = None  # 이 기기의 학교(T1)
+    operator: bool = False  # 서버 운영자 기기(학교 추가 화면)
 
 
 # ── 현황 ───────────────────────────────────────────

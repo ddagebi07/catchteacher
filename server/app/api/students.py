@@ -21,6 +21,7 @@ from app.db import get_session
 from app.errors import ApiError
 from app.schemas import MeOut, Ok, StudentRegisterIn
 from app.services import devices as device_service
+from app.services import tenancy
 from app.services.ratelimit import limiter
 
 router = APIRouter(prefix="/students", tags=["학생"])
@@ -45,7 +46,8 @@ def register(
     if wait is not None:
         raise ApiError(429, "rate_limited", "시도가 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
     replace = current.device if current is not None and current.kind == "student_web" else None
-    issued = device_service.register_student_device(db, settings, body.student_id, body.shared, replace)
+    school_id = tenancy.pick_school(db, body.school_id)
+    issued = device_service.register_student_device(db, settings, body.student_id, body.shared, replace, school_id)
     max_age = None if body.shared else settings.DEVICE_COOKIE_DAYS * 86400
     set_device_cookie(response, issued.token, max_age)
     d = issued.device

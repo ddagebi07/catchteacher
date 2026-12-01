@@ -46,10 +46,12 @@ def _layouts(db: Session, office_ids: list[int]) -> dict[str, list[dict]]:
 
 def build_snapshot(db: Session, dev: Device) -> dict:
     now = clock.now()
-    offices = db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name)).all()
-    teachers = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
+    sid = dev.school_id  # 자기 학교 자료만(T1)
+    offices = db.scalars(select(Office).where(Office.school_id == sid, Office.active.is_(True)).order_by(Office.name)).all()
+    teachers = db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))
+                          .order_by(Teacher.name)).all()
     snap: dict = {"server_time": now.isoformat(), "device_kind": dev.kind}
-    lv = presence_service.live(db, get_settings())
+    lv = presence_service.live(db, sid, get_settings())
 
     if dev.kind in ("office_monitor", "board"):
         office = db.get(Office, dev.office_id)
@@ -93,7 +95,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
     # kiosk, student_web
     snap["home_office_id"] = dev.office_id
     snap["offices"] = [{"id": o.id, "name": o.name, "location": o.location} for o in offices]
-    snap["duties"] = duty_api.list_duties(db)
+    snap["duties"] = duty_api.list_duties(db, sid)
     snap["teachers"] = [lv.public(t, presence_service.get(db, t.id)) for t in teachers]
     snap["layouts"] = _layouts(db, [o.id for o in offices])
     mine_q = select(Call).where(Call.status == "PENDING", Call.origin_device_id == dev.id)
@@ -119,6 +121,7 @@ async def stream(request: Request, auth: Auth = Depends(require())) -> Streaming
     sub = Subscriber(
         device_id=dev.id, kind=dev.kind, teacher_id=dev.teacher_id, office_id=dev.office_id,
         loop=asyncio.get_running_loop(), classroom_id=dev.classroom_id, student_id=dev.student_id,
+        school_id=dev.school_id,
     )
     broker.subscribe(sub)  # snapshot보다 먼저 구독해야 그 사이의 변경을 놓치지 않는다.
 

@@ -105,14 +105,16 @@ def _at(d: date, t) -> datetime:  # noqa: ANN001
 
 def class_slots(db: Session, classroom: Classroom, d: date) -> tuple[bool, list[Slot]]:
     """그 날짜의 학급 교시 칸. 과목·교사는 기존 시간표(place가 학급 label인 칸), 장소는 lesson_places(없으면 학급 교실)."""
-    info = schedule.day_info(db, d)
+    sid = classroom.school_id
+    info = schedule.day_info(db, sid, d)
     if not info.workday:
         return False, []
-    periods = schedule.periods_of(db, info.weekday)
+    periods = schedule.periods_of(db, sid, info.weekday)
     rows = db.execute(
         select(TimetableEntry.period_no, TimetableEntry.subject, Teacher.name)
         .join(Teacher, Teacher.id == TimetableEntry.teacher_id)
-        .where(TimetableEntry.weekday == info.weekday, TimetableEntry.place == classroom.label)
+        .where(Teacher.school_id == sid, TimetableEntry.weekday == info.weekday,
+               TimetableEntry.place == classroom.label)
     ).all()
     lessons: dict[int, tuple[str | None, list[str]]] = {}
     for no, subject, name in rows:

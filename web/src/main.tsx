@@ -19,6 +19,7 @@ import { UpdateWatcher } from "./components/UpdateWatcher";
 import { ClassroomPage } from "./pages/ClassroomPage";
 import { StaffBoardsPage, StaffCallPage, StaffNoticesPage } from "./pages/StaffPages";
 import { AdminSitePage } from "./pages/AdminSitePage";
+import { AdminSchoolsPage } from "./pages/AdminSchoolsPage";
 
 function Home() {
   return (
@@ -105,6 +106,7 @@ function App() {
       <Route path="/staff/notices" element={<StaffGate>{() => <StaffNoticesPage />}</StaffGate>} />
       <Route path="/staff/boards" element={<StaffGate>{() => <StaffBoardsPage />}</StaffGate>} />
       <Route path="/admin/site" element={<AdminGate>{() => <AdminSitePage />}</AdminGate>} />
+      <Route path="/admin/schools" element={<AdminGate>{() => <AdminSchoolsPage />}</AdminGate>} />
       <Route path="/admin" element={<AdminGate>{() => <AdminLayoutPage />}</AdminGate>} />
       <Route path="/admin/roster" element={<AdminGate>{() => <AdminRosterPage />}</AdminGate>} />
       <Route path="/admin/schedule" element={<AdminGate>{() => <AdminSchedulePage />}</AdminGate>} />

@@ -109,7 +109,7 @@ def _time(v: str) -> time | None:
 
 
 # ── 교무실 ─────────────────────────────────────────
-def import_offices(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
+def import_offices(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
     errors: list[str] = []
     names: dict[str, int] = {}
     for ln, r in rows:
@@ -123,7 +123,7 @@ def import_offices(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
     if errors:
         raise ImportError_(errors)
     plan = Plan()
-    existing = {o.name: o for o in db.scalars(select(Office)).all()}
+    existing = {o.name: o for o in db.scalars(select(Office).where(Office.school_id == sid)).all()}
     for n in names:
         o = existing.get(n)
         if o is None:
@@ -141,7 +141,7 @@ def import_offices(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
         for n in names:
             o = existing.get(n)
             if o is None:
-                db.add(Office(name=n, active=True))
+                db.add(Office(school_id=sid, name=n, active=True))
             else:
                 o.active = True
         for n, o in existing.items():
@@ -151,9 +151,9 @@ def import_offices(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
 
 
 # ── 교사 ───────────────────────────────────────────
-def import_teachers(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
+def import_teachers(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
     errors: list[str] = []
-    offices = {o.name: o for o in db.scalars(select(Office).where(Office.active.is_(True))).all()}
+    offices = {o.name: o for o in db.scalars(select(Office).where(Office.school_id == sid, Office.active.is_(True))).all()}
     seen: dict[str, int] = {}
     wanted: dict[str, Office] = {}
     for ln, r in rows:
@@ -170,14 +170,14 @@ def import_teachers(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run
             errors.append(f"{ln}행: 교무실 '{off}'이(가) 없습니다. offices를 먼저 가져오세요")
             continue
         wanted[n] = offices[off]
-    existing_all = db.scalars(select(Teacher)).all()
+    existing_all = db.scalars(select(Teacher).where(Teacher.school_id == sid)).all()
     dup_db = {t.name for t in existing_all if sum(1 for x in existing_all if x.name == t.name) > 1}
     if dup_db:
         errors.append(f"DB에 같은 이름의 교사가 여러 명 있습니다: {', '.join(sorted(dup_db))}")
     if errors:
         raise ImportError_(errors)
     existing = {t.name: t for t in existing_all}
-    office_name = {o.id: o.name for o in db.scalars(select(Office)).all()}
+    office_name = {o.id: o.name for o in db.scalars(select(Office).where(Office.school_id == sid)).all()}
     plan = Plan()
     for n, off in wanted.items():
         t = existing.get(n)
@@ -198,7 +198,7 @@ def import_teachers(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run
         for n, off in wanted.items():
             t = existing.get(n)
             if t is None:
-                db.add(Teacher(name=n, office_id=off.id, active=True, auto_approve=False,
+                db.add(Teacher(school_id=sid, name=n, office_id=off.id, active=True, auto_approve=False,
                                unresponsive=False, missed_streak=0))
             else:
                 t.office_id = off.id
@@ -210,7 +210,7 @@ def import_teachers(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run
 
 
 # ── 교시 ───────────────────────────────────────────
-def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
+def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
     errors: list[str] = []
     wanted: dict[tuple[int, int], dict] = {}
     for ln, r in rows:
@@ -248,9 +248,10 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
     if errors:
         raise ImportError_(errors)
 
-    existing = {(p.weekday, p.period_no): p for p in db.scalars(select(Period)).all()}
+    existing = {(p.weekday, p.period_no): p for p in db.scalars(select(Period).where(Period.school_id == sid)).all()}
+    school_teachers = select(Teacher.id).where(Teacher.school_id == sid)
     rules_by_period: dict[int, int] = {}
-    for pid, in db.execute(select(CallRule.period_id)).all():
+    for pid, in db.execute(select(CallRule.period_id).where(CallRule.teacher_id.in_(school_teachers))).all():
         rules_by_period[pid] = rules_by_period.get(pid, 0) + 1
     plan = Plan()
     affected_rules = 0
@@ -278,7 +279,7 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
     new_class = {(wd, csvforms.class_number(v["label"])): no for (wd, no), v in wanted.items()
                  if v["kind"] == "class" and csvforms.class_number(v["label"]) is not None}
     remap: dict[int, int] = {}
-    for te in db.scalars(select(TimetableEntry)).all():
+    for te in db.scalars(select(TimetableEntry).where(TimetableEntry.teacher_id.in_(school_teachers))).all():
         old = existing.get((te.weekday, te.period_no))
         n = csvforms.class_number(old.label) if old is not None and old.kind == "class" else None
         target = new_class.get((te.weekday, n)) if n is not None else None
@@ -302,7 +303,7 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
             p = existing.get(key)
             fields = {k: v[k] for k in ("kind", "label", "start_time", "end_time")}
             if p is None:
-                db.add(Period(weekday=key[0], period_no=key[1], **fields))
+                db.add(Period(school_id=sid, weekday=key[0], period_no=key[1], **fields))
             else:
                 for k, val in fields.items():
                     setattr(p, k, val)
@@ -310,13 +311,13 @@ def import_periods(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run:
 
 
 # ── 시간표 ─────────────────────────────────────────
-def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
+def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
     errors: list[str] = []
-    active = db.scalars(select(Teacher).where(Teacher.active.is_(True))).all()
+    active = db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))).all()
     # 시간표 파일의 이름: 명단 이름, 또는 '시간표 이름'(파일에 짧게 적힌 이름)으로 찾는다
     teachers = {t.timetable_name: t for t in active if t.timetable_name}
     teachers.update({t.name: t for t in active})
-    periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period)).all()}
+    periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period).where(Period.school_id == sid)).all()}
     by_class = {(p.weekday, csvforms.class_number(p.label)): p for p in periods.values()
                 if p.kind == "class" and csvforms.class_number(p.label) is not None}
     wanted: dict[tuple[int, int, int], tuple[str, str | None]] = {}
@@ -359,8 +360,10 @@ def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_ru
         wanted[key] = (f"{t.name} {day_name(wd)} {p.label}", place, subject)
     if errors:
         raise ImportError_(errors)
-    existing = {(e.teacher_id, e.weekday, e.period_no): e for e in db.scalars(select(TimetableEntry)).all()}
-    names = {t.id: t.name for t in db.scalars(select(Teacher)).all()}
+    school_teachers = select(Teacher.id).where(Teacher.school_id == sid)
+    existing = {(e.teacher_id, e.weekday, e.period_no): e
+                for e in db.scalars(select(TimetableEntry).where(TimetableEntry.teacher_id.in_(school_teachers))).all()}
+    names = {t.id: t.name for t in db.scalars(select(Teacher).where(Teacher.school_id == sid)).all()}
     plan = Plan()
     def at(pl: str | None, sj: str | None = None) -> str:
         inner = " ".join(x for x in (pl, sj) if x)
@@ -393,7 +396,7 @@ def import_timetable(db: Session, rows: list[tuple[int, dict[str, str]]], dry_ru
 
 
 # ── 달력 ───────────────────────────────────────────
-def import_calendar(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
+def import_calendar(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
     errors: list[str] = []
     wanted: dict[date, tuple[str, int | None]] = {}
     for ln, r in rows:
@@ -418,7 +421,7 @@ def import_calendar(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run
         wanted[d] = (typ, uw)
     if errors:
         raise ImportError_(errors)
-    existing = {c.date: c for c in db.scalars(select(CalendarDay)).all()}
+    existing = {c.date: c for c in db.scalars(select(CalendarDay).where(CalendarDay.school_id == sid)).all()}
     plan = Plan()
     for d, (typ, uw) in sorted(wanted.items()):
         c = existing.get(d)
@@ -437,7 +440,7 @@ def import_calendar(db: Session, rows: list[tuple[int, dict[str, str]]], dry_run
         for d, (typ, uw) in wanted.items():
             c = existing.get(d)
             if c is None:
-                db.add(CalendarDay(date=d, type=typ, use_weekday=uw))
+                db.add(CalendarDay(school_id=sid, date=d, type=typ, use_weekday=uw))
             else:
                 c.type, c.use_weekday = typ, uw
     return plan
@@ -452,37 +455,39 @@ IMPORTERS = {
 }
 
 
-def run_import(db: Session, kind: str, path: Path | str, dry_run: bool) -> Plan:
-    """오류가 있으면 ImportError_. dry_run이 아니면 호출자가 커밋한다."""
-    return run_import_text(db, kind, read_csv(path, kind), dry_run)
+def run_import(db: Session, kind: str, path: Path | str, dry_run: bool, sid: int) -> Plan:
+    """오류가 있으면 ImportError_. dry_run이 아니면 호출자가 커밋한다. sid: 가져올 학교(T1)."""
+    return run_import_text(db, kind, read_csv(path, kind), dry_run, sid)
 
 
-def run_import_text(db: Session, kind: str, rows: list[tuple[int, dict[str, str]]], dry_run: bool) -> Plan:
-    plan = IMPORTERS[kind](db, rows, dry_run)
+def run_import_text(db: Session, kind: str, rows: list[tuple[int, dict[str, str]]], dry_run: bool, sid: int) -> Plan:
+    plan = IMPORTERS[kind](db, rows, dry_run, sid)
     db.flush()
     return plan
 
 
 # ── 내보내기(관리자 웹 내려받기). 가져오기와 같은 머리글이라 고쳐서 다시 올릴 수 있다. ──
-def export_csv(db: Session, kind: str) -> str:
+def export_csv(db: Session, kind: str, sid: int) -> str:
     """알아보기 쉬운 새 양식(app/csvforms.py)으로 내보낸다. 그대로 고쳐서 다시 올릴 수 있다."""
     rows: list[list[object]] = []
     if kind == "offices":
         rows.append(csvforms.NEW_HEADERS["offices"])
-        rows += [[o.name] for o in db.scalars(select(Office).where(Office.active.is_(True)).order_by(Office.name))]
+        rows += [[o.name] for o in db.scalars(select(Office).where(Office.school_id == sid, Office.active.is_(True))
+                                                  .order_by(Office.name))]
     elif kind == "teachers":
-        offices = {o.id: o.name for o in db.scalars(select(Office))}
+        offices = {o.id: o.name for o in db.scalars(select(Office).where(Office.school_id == sid))}
         rows.append(csvforms.NEW_HEADERS["teachers"])
         rows += [[t.name, offices.get(t.office_id, "")]
-                 for t in db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name))]
+                 for t in db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))
+                                     .order_by(Teacher.name))]
     elif kind == "periods":
         rows.append(csvforms.NEW_HEADERS["periods"])
-        rows += _export_periods(db)
+        rows += _export_periods(db, sid)
     elif kind == "timetable":
-        rows += _export_timetable(db)
+        rows += _export_timetable(db, sid)
     elif kind == "calendar":
         rows.append(csvforms.NEW_HEADERS["calendar"])
-        for c in db.scalars(select(CalendarDay).order_by(CalendarDay.date)):
+        for c in db.scalars(select(CalendarDay).where(CalendarDay.school_id == sid).order_by(CalendarDay.date)):
             op = "휴일" if c.type == "holiday" else f"{day_name(c.use_weekday or 1)}요일 시간표"
             rows.append([c.date.isoformat(), op])
     else:
@@ -490,11 +495,11 @@ def export_csv(db: Session, kind: str) -> str:
     return csvforms.write(rows)
 
 
-def _period_cells(db: Session) -> dict[int, list[tuple[str, str, str]]]:
+def _period_cells(db: Session, sid: int) -> dict[int, list[tuple[str, str, str]]]:
     """요일별 (교시 칸, 시작, 끝). 수업은 교시 번호, 나머지는 이름."""
     out: dict[int, list[tuple[str, str, str]]] = {}
     for wd in range(1, 8):
-        ps = db.scalars(select(Period).where(Period.weekday == wd).order_by(Period.start_time)).all()
+        ps = db.scalars(select(Period).where(Period.school_id == sid, Period.weekday == wd).order_by(Period.start_time)).all()
         n = 0
         cells = []
         for p in ps:
@@ -509,10 +514,10 @@ def _period_cells(db: Session) -> dict[int, list[tuple[str, str, str]]]:
     return out
 
 
-def _export_periods(db: Session) -> list[list[object]]:
+def _export_periods(db: Session, sid: int) -> list[list[object]]:
     """같은 시간표를 쓰는 요일은 묶는다(예: 월~금)."""
     groups: dict[tuple, list[int]] = {}
-    cells = _period_cells(db)
+    cells = _period_cells(db, sid)
     for wd, c in cells.items():
         groups.setdefault(tuple(c), []).append(wd)
     rows: list[list[object]] = []
@@ -522,9 +527,9 @@ def _export_periods(db: Session) -> list[list[object]]:
     return rows
 
 
-def _export_timetable(db: Session) -> list[list[object]]:
+def _export_timetable(db: Session, sid: int) -> list[list[object]]:
     """선생님 한 줄, 요일 칸에 수업 교시 번호. 수업이 없는 선생님도 넣어 양식으로 쓸 수 있게 한다."""
-    periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period))}
+    periods = {(p.weekday, p.period_no): p for p in db.scalars(select(Period).where(Period.school_id == sid))}
     days = sorted({wd for wd, _ in periods} | {1, 2, 3, 4, 5})
     ordinal: dict[tuple[int, int], int] = {}
     for wd in days:
@@ -533,9 +538,10 @@ def _export_timetable(db: Session) -> list[list[object]]:
             if p.kind == "class":
                 n += 1
                 ordinal[(wd, p.period_no)] = csvforms.class_number(p.label) or n
-    teachers = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
+    teachers = db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))
+                          .order_by(Teacher.name)).all()
     grid: dict[int, dict[int, list[tuple[int, str | None, str | None]]]] = {t.id: {} for t in teachers}
-    for e in db.scalars(select(TimetableEntry)):
+    for e in db.scalars(select(TimetableEntry).where(TimetableEntry.teacher_id.in_([t.id for t in teachers]))):
         if e.teacher_id in grid and (e.weekday, e.period_no) in ordinal:
             grid[e.teacher_id].setdefault(e.weekday, []).append((ordinal[(e.weekday, e.period_no)], e.place, e.subject))
     rows: list[list[object]] = [["선생님", *(day_name(d) for d in days)]]

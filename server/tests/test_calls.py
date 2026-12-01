@@ -163,8 +163,11 @@ def test_blocked_student(world, bare_client):
     from app.services.devices import ensure_student
 
     w = world
-    st = ensure_student(w["db"], "10215")
-    st.blocked = True
+    from app import clock
+    from app.models import StudentBlock
+
+    ensure_student(w["db"], "10215")
+    w["db"].add(StudentBlock(school_id=w["office"].school_id, student_id="10215", created_at=clock.now()))
     w["db"].commit()
     present(bare_client, w["teacher1"])
     assert call(bare_client, w).json()["error"]["code"] == "student_blocked"
@@ -172,7 +175,7 @@ def test_blocked_student(world, bare_client):
 
 def _listen(kind, **kw):
     loop = asyncio.new_event_loop()
-    sub = Subscriber(device_id=kw.pop("device_id", 0), kind=kind, loop=loop, **kw)
+    sub = Subscriber(device_id=kw.pop("device_id", 0), kind=kind, loop=loop, school_id=kw.pop("school_id", 1), **kw)
     broker.subscribe(sub)
     return loop, sub
 
