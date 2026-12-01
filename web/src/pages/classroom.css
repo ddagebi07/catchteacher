@@ -1,0 +1,77 @@
+/* 학급 전자칠판(docs/EBOARD_PLAN.md 7.1). 색·크기는 tokens.css 변수만 쓴다. 어떤 크기에서도 스크롤 없이 한 화면. */
+.cb-loading { display: grid; place-items: center; height: 100vh; color: var(--text-secondary); font-size: var(--text-xl); }
+
+.cb-full { height: 100vh; display: flex; flex-direction: column; gap: var(--gap-card); padding: var(--gap-card) var(--gutter); overflow: hidden; }
+.cb-header { display: flex; align-items: center; gap: var(--gap-card); }
+.cb-brand { display: flex; align-items: baseline; gap: 12px; flex: 1; font-size: var(--text-lg); color: var(--text-secondary); }
+.cb-brand strong { color: var(--text-strong); font-size: var(--text-2xl); }
+.cb-service { color: var(--primary-text); font-weight: 700; }
+.cb-clock { display: flex; align-items: baseline; gap: 12px; color: var(--text-secondary); font-size: var(--text-lg); }
+.cb-clock strong { color: var(--text-strong); font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
+
+.cb-grid {
+  flex: 1; min-height: 0; display: grid; gap: var(--gap-card);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-areas: "tt main notices" "tt notify schedule";
+}
+.cb-grid > .card { overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.cb-timetable { grid-area: tt; }
+.cb-main { grid-area: main; justify-content: center; }
+.cb-notices { grid-area: notices; }
+.cb-schedule { grid-area: schedule; }
+.cb-notify { grid-area: notify; }
+
+.cb-lessons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cb-lessons li {
+  display: grid; grid-template-columns: 4.5em 1fr; column-gap: 8px; padding: 6px 10px;
+  border-radius: var(--radius-input);
+}
+.cb-lessons li.on { background: var(--primary-tint); }
+.cb-lesson-no { grid-row: span 3; font-weight: 700; color: var(--text-secondary); }
+.cb-lesson-subject { font-weight: 700; color: var(--text-strong); font-size: var(--text-lg); }
+
+.cb-main-title { font-size: var(--text-2xl); }
+.cb-phase { color: var(--text-secondary); margin: 0; }
+.cb-count { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.cb-count-label { color: var(--text-secondary); font-size: var(--text-sm); }
+.cb-count-time { color: var(--text-strong); font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
+.cb-bar { height: 10px; background: var(--surface-raised); border-radius: var(--radius-pill); overflow: hidden; }
+.cb-bar-fill { height: 100%; background: var(--primary); border-radius: var(--radius-pill); transition: width 1s linear; }
+
+.cb-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cb-notice { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); }
+.cb-notice p { margin: 0; white-space: pre-wrap; }
+.cb-list { margin: 0; padding-left: 1.1em; }
+
+.cb-call {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center;
+  background: var(--danger-tint); color: var(--text-strong); border-radius: var(--radius-tile); padding: 12px 16px;
+}
+.cb-call.coming { background: var(--success-bg); }
+.cb-call-who { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.cb-call-id { font-size: var(--text-2xl); color: var(--danger); font-variant-numeric: tabular-nums; }
+.cb-call.coming .cb-call-id { color: var(--success-fg); }
+.cb-call-meta { grid-column: 1; color: var(--text-secondary); font-size: var(--text-sm); }
+.cb-call-btn, .cb-call .badge { grid-column: 2; grid-row: 1 / span 2; }
+
+/* 띠(ticker): Android 오버레이 창의 높이를 꽉 채운다. */
+.cb-ticker {
+  height: 100vh; display: flex; align-items: center; gap: 16px; padding: 0 var(--gutter);
+  background: var(--surface); color: var(--text-strong); overflow: hidden; white-space: nowrap;
+}
+.cb-ticker.offline { background: var(--warning-bg); }
+.cb-ticker-time { font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+.cb-ticker-now { font-weight: 700; }
+.cb-ticker-count .cb-count { flex-direction: row; align-items: center; margin: 0; }
+.cb-ticker-count .cb-count-time { font-size: var(--text-lg); }
+.cb-ticker-count .cb-bar { width: 120px; }
+.cb-ticker-flow { flex: 1; overflow: hidden; color: var(--text-secondary); }
+.cb-ticker-flow > span { display: inline-block; padding-left: 100%; animation: cb-flow 30s linear infinite; }
+.cb-ticker-calls { flex: 1; display: flex; gap: 8px; overflow: hidden; }
+.cb-call.compact { padding: 4px 12px; grid-template-columns: auto auto auto; }
+.cb-call.compact .cb-call-id { font-size: var(--text-lg); }
+.cb-call.compact .cb-call-meta, .cb-call.compact .cb-call-btn, .cb-call.compact .badge { grid-column: auto; grid-row: auto; }
+.cb-ticker-expand { flex: none; }
+@keyframes cb-flow { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .cb-ticker-flow > span { animation: none; padding-left: 0; } }

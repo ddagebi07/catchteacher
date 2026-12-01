@@ -19,22 +19,24 @@ from app.api.auth import Auth, require_admin
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Device, Office, Teacher
+from app.models import Classroom, Device, Office, Teacher
 from app.schemas import Strict
 from app.security import format_pair_code, mask_student_id
-from app.services import audit
+from app.services import audit, tenancy
 from app.services.devices import issue_pair_code, revoke_device
 
 router = APIRouter(prefix="/admin", tags=["기기(관리자)"])
 ADMIN = require_admin()
 
-TARGET_KIND = {"teacher": "teacher", "kiosk": "kiosk", "board": "board", "monitor": "office_monitor", "admin": "admin"}
+TARGET_KIND = {"teacher": "teacher", "kiosk": "kiosk", "board": "board", "monitor": "office_monitor", "admin": "admin",
+               "classroom": "classroom"}
 
 
 class PairCodeIn(Strict):
-    target: Literal["teacher", "kiosk", "board", "monitor", "admin"]
+    target: Literal["teacher", "kiosk", "board", "monitor", "admin", "classroom"]
     teacher_id: int | None = None
     office_id: int | None = None
+    classroom_id: int | None = None
 
 
 class PairCodeOut(BaseModel):
@@ -71,6 +73,12 @@ def new_pair_code(
             raise ApiError(400, "wrong_teacher", "선생님을 고르세요.")
         code, row = issue_pair_code(db, kind, teacher_id=t.id, ttl=ttl)
         for_name = f"{t.name}T"
+    elif body.target == "classroom":
+        room = db.get(Classroom, body.classroom_id) if body.classroom_id is not None else None
+        if room is None or not room.active or room.school_id != tenancy.school_of(db, auth.device):
+            raise ApiError(400, "wrong_classroom", "학급을 고르세요.")
+        code, row = issue_pair_code(db, kind, classroom_id=room.id, ttl=ttl)
+        for_name = f"{room.grade}학년 {room.class_no}반 전자칠판"
     elif body.target == "admin":
         code, row = issue_pair_code(db, kind, ttl=ttl)
         for_name = "관리자"
@@ -90,10 +98,13 @@ def list_devices(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
     now = clock.now()
     teachers = {t.id: t.name for t in db.scalars(select(Teacher)).all()}
     offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
+    rooms = {r.id: f"{r.grade}학년 {r.class_no}반" for r in db.scalars(select(Classroom)).all()}
     out = []
     for d in db.scalars(select(Device).order_by(Device.id.desc())).all():
         if d.teacher_id:
             owner = f"{teachers.get(d.teacher_id, '?')}T"
+        elif d.classroom_id:
+            owner = rooms.get(d.classroom_id, "?")
         elif d.office_id:
             owner = offices.get(d.office_id, "?")
         elif d.student_id:

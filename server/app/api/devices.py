@@ -19,9 +19,10 @@ from app.api.auth import (
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Office, Teacher
+from app.models import Classroom, Office, Teacher
 from app.schemas import (
     FcmTokenIn,
+    ClassroomRef,
     MeOut,
     OfficeRef,
     Ok,
@@ -113,6 +114,10 @@ def me(auth: Auth = Depends(require()), db: Session = Depends(get_session)) -> M
         o = db.get(Office, office_id)
         if o is not None:
             out.office = OfficeRef(id=o.id, name=o.name)
+    if d.classroom_id is not None:
+        room = db.get(Classroom, d.classroom_id)
+        if room is not None:
+            out.classroom = ClassroomRef(id=room.id, grade=room.grade, class_no=room.class_no, label=room.label)
     return out
 
 

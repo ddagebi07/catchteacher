@@ -1,0 +1,10 @@
+/* 교직원 화면. 색·크기는 tokens.css 변수만 쓴다. */
+.staff-field { gap: 6px; }
+.staff-sid { font-size: var(--text-2xl); letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+.staff-lookup { margin: 0; font-weight: 700; color: var(--text-strong); }
+.staff-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.staff-row-id { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+.staff-body { min-height: 120px; padding: 10px 14px; resize: vertical; }
+.staff-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--gap-card); }
+.staff-board { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.btn[aria-pressed="true"] { background: var(--primary-tint); color: var(--primary-text); }

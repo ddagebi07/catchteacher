@@ -94,3 +94,34 @@ def test_teacher_absences_table_created_once(tmp_path):
     eng = create_engine(url)
     with eng.connect() as c:
         assert c.execute(text("SELECT count(*) FROM teacher_absences")).scalar() == 0
+
+
+def test_classroom_migration_with_rows_referencing_devices(tmp_path):
+    """전자칠판 마이그레이션은 devices 표를 다시 만든다. 운영처럼 devices를 가리키는 행(calls 등)이 있어도 올라가야 한다."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "a7d2c4e8b951")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("PRAGMA foreign_keys=ON"))
+        c.execute(text("INSERT INTO offices (id, name, active) VALUES (1, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, office_id, name, auto_approve, unresponsive, missed_streak, active, is_admin)"
+                       " VALUES (1, 1, '홍길동', 0, 0, 0, 1, 0)"))
+        c.execute(text("INSERT INTO students (student_id, blocked, created_at) VALUES ('10203', 0, '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO devices (id, kind, token_hash, office_id, label, shared, created_at)"
+                       " VALUES (7, 'kiosk', 'h', 1, '', 0, '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO calls (id, student_id, teacher_id, category, status, auth_method, created_at, expires_at,"
+                       " level, announce_count, origin_device_id) VALUES ('c1', '10203', 1, 'question', 'EXPIRED', 'manual',"
+                       " '2026-12-01 00:00:00', '2026-12-01 00:02:00', 0, 0, 7)"))
+    eng.dispose()
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("PRAGMA foreign_keys=ON"))
+        assert c.execute(text("SELECT id, kind, classroom_id FROM devices")).all() == [(7, "kiosk", None)]
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        c.execute(text("INSERT INTO classrooms (id, school_id, grade, class_no, label, active) VALUES (1, 1, 1, 2, '1-2', 1)"))
+        c.execute(text("INSERT INTO devices (kind, token_hash, classroom_id, label, shared, created_at)"
+                       " VALUES ('classroom', 'h2', 1, '', 0, '2026-12-01 00:00:00')"))
+    command.downgrade(cfg, "a7d2c4e8b951")
+    command.upgrade(cfg, "head")

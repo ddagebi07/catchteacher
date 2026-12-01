@@ -9,6 +9,7 @@ export function AdminNav() {
       <NavLink to="/admin/schedule">시간표</NavLink>
       <NavLink to="/admin/duties">업무</NavLink>
       <NavLink to="/admin/devices">기기 등록</NavLink>
+      <NavLink to="/admin/site">학교·학급</NavLink>
     </nav>
   );
 }

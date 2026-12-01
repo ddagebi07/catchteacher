@@ -22,11 +22,13 @@ from app.api import duties as duty_api
 from app.api.auth import Auth, require
 from app.config import get_settings
 from app.db import get_session, session_scope
-from app.models import Call, Device, Office, Seat, Teacher
+from app.models import Call, Classroom, ClassroomState, Device, Office, Seat, Teacher
 from app.services import calls as call_service
 from app.services.escalation import LEVEL_MONITOR
 from app.services import presence as presence_service
 from app.services import waitlist as waitlist_service
+from app.services import classrooms as classroom_service
+from app.services import student_calls as student_call_service
 from app.services.events import CLOSE, Subscriber, broker
 
 router = APIRouter(tags=["실시간"])
@@ -69,6 +71,12 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         snap["layouts"] = _layouts(db, [dev.office_id]) if dev.office_id else {}
         return snap
 
+    if dev.kind == "classroom":
+        room = db.get(Classroom, dev.classroom_id) if dev.classroom_id else None
+        if room is None:
+            return {**snap, "classroom": None}
+        return {**snap, **classroom_service.board_view(db, room, now), "device_kind": dev.kind}
+
     if dev.kind in ("teacher_agent", "teacher_web", "teacher_app"):
         t = db.get(Teacher, dev.teacher_id)
         day_start = clock.local_midnight_utc(clock.local_now().date())
@@ -79,6 +87,7 @@ def build_snapshot(db: Session, dev: Device) -> dict:
         snap["teacher"] = presence_service.public(t, presence_service.get(db, t.id), places.get(t.id)) if t else None
         snap["calls"] = [call_service.to_dict(c, t) for c in calls]
         snap["waitlist"] = waitlist_service.list_for(db, t.id) if t else []
+        snap["student_calls"] = student_call_service.today_for(db, dev.teacher_id, dev.id)
         return snap
 
     # kiosk, student_web
@@ -109,7 +118,7 @@ async def stream(request: Request, auth: Auth = Depends(require())) -> Streaming
     dev = auth.device
     sub = Subscriber(
         device_id=dev.id, kind=dev.kind, teacher_id=dev.teacher_id, office_id=dev.office_id,
-        loop=asyncio.get_running_loop(),
+        loop=asyncio.get_running_loop(), classroom_id=dev.classroom_id, student_id=dev.student_id,
     )
     broker.subscribe(sub)  # snapshot보다 먼저 구독해야 그 사이의 변경을 놓치지 않는다.
 
@@ -119,6 +128,15 @@ async def stream(request: Request, auth: Auth = Depends(require())) -> Streaming
             return build_snapshot(db, d)
 
     first = await asyncio.to_thread(_snap)
+
+    def _board_online(online: bool) -> None:
+        """전자칠판이 붙거나 끊기면 교직원 화면의 칠판 목록을 바로 갱신한다(명세 8: 상태 변경 → 관리 화면)."""
+        with session_scope() as db:
+            d = db.get(Device, dev.id)
+            classroom_service.publish_status(db, d, db.get(ClassroomState, dev.id), online)
+
+    if dev.kind == "classroom":
+        await asyncio.to_thread(_board_online, True)
 
     async def gen():
         try:
@@ -138,6 +156,8 @@ async def stream(request: Request, auth: Auth = Depends(require())) -> Streaming
         finally:
             sub.closed = True
             broker.unsubscribe(sub)
+            if dev.kind == "classroom":
+                await asyncio.to_thread(_board_online, broker.connected(lambda s: s.device_id == dev.id))
 
     return StreamingResponse(
         gen(),

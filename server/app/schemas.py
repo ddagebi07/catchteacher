@@ -15,7 +15,7 @@ CallStatus = Literal[
 ]
 AppointmentStatus = Literal["REQUESTED", "APPROVED", "REJECTED", "CANCELLED"]
 DeviceKind = Literal[
-    "teacher_agent", "teacher_web", "teacher_app", "student_web", "office_monitor", "kiosk", "board", "admin"
+    "teacher_agent", "teacher_web", "teacher_app", "student_web", "office_monitor", "kiosk", "board", "admin", "classroom"
 ]
 PairClient = Literal["web", "agent", "app", "device"]
 
@@ -62,6 +62,13 @@ class OfficeRef(BaseModel):
     name: str
 
 
+class ClassroomRef(BaseModel):
+    id: int
+    grade: int
+    class_no: int
+    label: str
+
+
 class TeacherRef(BaseModel):
     id: int
     name: str
@@ -77,6 +84,7 @@ class MeOut(BaseModel):
     teacher: TeacherRef | None = None
     office: OfficeRef | None = None
     can_admin: bool = False  # 관리 화면을 쓸 수 있는지(관리자 기기 또는 관리자 권한을 받은 선생님)
+    classroom: ClassroomRef | None = None  # 학급 전자칠판
 
 
 # ── 현황 ───────────────────────────────────────────

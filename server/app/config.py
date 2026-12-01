@@ -49,7 +49,8 @@ class Settings(BaseSettings):
 
     # PLAN 0.2
     # 학년 1~3, 반 01~10, 번호 01~30(사용자 지시 2026-12-01, 추후 세밀화 예정)
-    STUDENT_ID_REGEX: str = r"^[1-3](0[1-9]|10)(0[1-9]|[12]\d|30)$"
+    # 학번에서 학년·반·번호를 읽으려면 이름 그룹 grade, class, number가 있어야 한다(전자칠판 학생 호출). 학교마다 바꾼다.
+    STUDENT_ID_REGEX: str = r"^(?P<grade>[1-3])(?P<class>0[1-9]|10)(?P<number>0[1-9]|[12]\d|30)$"
     WORK_START: str = "08:00"
     WORK_END: str = "17:00"
     HEARTBEAT_INTERVAL_S: int = 30
@@ -80,6 +81,15 @@ class Settings(BaseSettings):
     AUTH_QR_ENABLED: bool = False
     STUDENT_ALLOWED_CIDRS: list[str] = Field(default_factory=list)
     KIOSK_MANUAL_ID_ENABLED: bool = True
+
+    # 학급 전자칠판(docs/EBOARD_PLAN.md). 칠판은 잠그지 않는다(사용자 지시 2026-12-01).
+    STUDENT_CALL_FALLBACK_S: int = Field(60, ge=5, le=600, description="학생 기기에서 응답이 없으면 칠판으로 넘어가는 시간")
+    STUDENT_CALL_TTL_S: int = Field(600, ge=60, le=3600, description="학생 호출 만료")
+    STUDENT_CALL_PENDING_MAX: int = Field(10, ge=1, le=100, description="교사 한 명이 동시에 진행할 수 있는 학생 호출 수")
+    # 학교 이름·서비스 이름·NEIS 교육청/학교 코드·호출 장소는 설정 파일이 아니라 DB(관리 화면)에 둔다(services/site.py).
+    # NEIS 오픈 API 키는 비밀값이라 여기(env)에만 두고 기본값이 없다. 없으면 NEIS 기능만 꺼진다.
+    NEIS_API_KEY: str | None = None
+    NEIS_BASE_URL: str = "https://open.neis.go.kr/hub"
 
     # 인증 (PLAN 4)
     DEVICE_COOKIE_DAYS: int = 180
