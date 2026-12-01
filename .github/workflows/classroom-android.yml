@@ -25,7 +25,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # 기본값 'tools' 패키지는 더 이상 없어 실패한다. 필요한 것만 받는다.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
