@@ -271,3 +271,30 @@ def test_kiosk_history_lists_own_calls_without_student_id(world, bare_client):
     # 어제 호출은 나오지 않는다
     clock.set_now(clock.now() + timedelta(days=1))
     assert bare_client.get("/api/calls/history", headers=w["kiosk"]).json() == []
+
+
+def test_respond_later_with_custom_minutes(world, bare_client):
+    """'N분 뒤 나가기'(사용자 지시 2026-12-01): minutes 1~60, 빼면 5분(옛 클라이언트 호환)."""
+    w = world
+    present(bare_client, w["teacher1"])
+    url = lambda cid: f"/api/calls/{cid}/respond"  # noqa: E731
+    cid = call(bare_client, w).json()["id"]
+    for bad in ({"action": "later", "minutes": 0}, {"action": "later", "minutes": 61},
+                {"action": "now", "minutes": 10}, {"action": "later", "minutes": "x"}):
+        assert bare_client.post(url(cid), json=bad, headers=w["teacher1"]).status_code in (400, 422)
+    assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["status"] == "PENDING"
+    r = bare_client.post(url(cid), json={"action": "later", "minutes": 15}, headers=w["teacher1"]).json()
+    assert r["status"] == "ACCEPTED_LATER" and r["later_minutes"] == 15
+    # 복도 단말기가 받아 보는 호출에도 들어 있다
+    assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["later_minutes"] == 15
+    # minutes를 빼면 5분
+    clock.set_now(clock.now() + timedelta(seconds=400))
+    present(bare_client, w["teacher1"])
+    cid2 = call(bare_client, w, sid="20222").json()["id"]
+    r2 = bare_client.post(url(cid2), json={"action": "later"}, headers=w["teacher1"]).json()
+    assert r2["later_minutes"] == 5
+    # 다른 응답은 null
+    clock.set_now(clock.now() + timedelta(seconds=400))
+    present(bare_client, w["teacher1"])
+    cid3 = call(bare_client, w, sid="20223").json()["id"]
+    assert bare_client.post(url(cid3), json={"action": "now"}, headers=w["teacher1"]).json()["later_minutes"] is None

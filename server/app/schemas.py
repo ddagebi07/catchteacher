@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PresenceStatus = Literal["PRESENT", "IN_CLASS", "AWAY"]
 CallMode = Literal["FREE", "DND"]
@@ -118,6 +118,7 @@ class CallOut(BaseModel):
     expires_at: datetime
     level: int
     responded_at: datetime | None = None
+    later_minutes: int | None = None  # ACCEPTED_LATER일 때 '몇 분 뒤 나감'
     reachable: bool = True  # 세 단계가 모두 불가능하면 false("선생님 기기에 연결되지 않았습니다")
     student_id: str | None = None  # 교사·생성 기기에만
 
@@ -130,6 +131,14 @@ class CallCancelIn(Strict):
 
 class CallRespondIn(Strict):
     action: Literal["now", "later", "decline"]
+    # 'N분 뒤 나가기'(사용자 지정, 1~60). action이 later일 때만. 빼면 5분(옛 클라이언트와 호환).
+    minutes: int | None = Field(default=None, ge=1, le=60)
+
+    @model_validator(mode="after")
+    def _minutes_only_for_later(self) -> "CallRespondIn":
+        if self.minutes is not None and self.action != "later":
+            raise ValueError("minutes는 action이 later일 때만 쓸 수 있습니다.")
+        return self
 
 
 # ── 교사 설정 ───────────────────────────────────────

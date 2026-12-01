@@ -38,6 +38,7 @@ def to_dict(call: Call, teacher: Teacher | None = None, *, with_student: bool = 
         "created_at": call.created_at.isoformat(),
         "expires_at": call.expires_at.isoformat(),
         "responded_at": call.responded_at.isoformat() if call.responded_at else None,
+        "later_minutes": call.later_minutes,
         "level": call.level,
     }
     if teacher is not None:
@@ -144,7 +145,10 @@ def create(
     return call
 
 
-def respond(db: Session, call_id: str, device: Device, action: str) -> Call:
+LATER_DEFAULT_MIN = 5
+
+
+def respond(db: Session, call_id: str, device: Device, action: str, minutes: int | None = None) -> Call:
     call = db.get(Call, call_id)
     if call is None or call.teacher_id != device.teacher_id:
         raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
@@ -152,7 +156,10 @@ def respond(db: Session, call_id: str, device: Device, action: str) -> Call:
     res = db.execute(
         update(Call)
         .where(Call.id == call_id, Call.status == "PENDING")
-        .values(status=RESPOND[action], responded_at=now, responded_device_id=device.id, next_escalation_at=None, next_announce_at=None)
+        .values(
+            status=RESPOND[action], responded_at=now, responded_device_id=device.id, next_escalation_at=None,
+            next_announce_at=None, later_minutes=(minutes or LATER_DEFAULT_MIN) if action == "later" else None,
+        )
     )
     if res.rowcount != 1:
         raise ApiError(409, "already_closed", "이미 끝난 호출입니다.")
