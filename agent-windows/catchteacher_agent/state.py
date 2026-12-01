@@ -119,7 +119,7 @@ def badge_text(count: int) -> str:
 def status_line(st: ViewState) -> str:
     """툴팁·팝업 머리에 쓰는 한 줄."""
     if not st.connected:
-        return "서버 연결 끊김"
+        return "연결 중입니다 · 잠시만 기다려 주세요"
     if st.status == "AWAY":
         head = "부재"
     elif st.status == "IN_CLASS":

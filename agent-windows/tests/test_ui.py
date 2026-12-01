@@ -105,11 +105,11 @@ def test_waitlist_rows_and_done(qapp):
     b.create_test_waitlist()
     b.create_test_waitlist()
     texts = [lb.text() for lb in p.findChildren(type(p.title))]
-    assert any("미리 줄선 학생 2명" in t for t in texts)
+    assert any("미리 줄 선 학생 2명" in t for t in texts)
     assert any("010-1234-5678" in t for t in texts)
     b.waitlist_done(b.state.waitlist[0].id)
     assert len(b.state.waitlist) == 1
-    assert any("미리 줄선 학생 1명" in lb.text() for lb in p.findChildren(type(p.title)))
+    assert any("미리 줄 선 학생 1명" in lb.text() for lb in p.findChildren(type(p.title)))
 
 
 def test_waitlist_changed_event_refetches_and_done_removes(qapp, monkeypatch):

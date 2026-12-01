@@ -143,7 +143,7 @@ class TrayApp:
         if self._tick_n % IDLE_LOG_S == 0 and idle is not None:
             log.info("유휴 %d초", idle)
         idle_text = f"{idle}초" if idle is not None else "(Windows에서만)"
-        self.popup.set_signal_text(f"PC 신호(아직 서버로 보내지 않고 기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
+        self.popup.set_signal_text(f"PC 사용 감지(기록만): 입력 없음 {idle_text} · 마지막 {self.last_signal}")
         if self.updater is not None:
             waiting = bool(self.backend.state.pending)
             if self.updater.tick(idle, waiting, self.popup.isVisible() or self.alert.isVisible()):
@@ -290,7 +290,7 @@ class TrayApp:
 
     def on_unauthorized(self) -> None:
         log.info("서버가 이 PC의 등록을 받지 않음(폐기됨)")
-        self.exit_notice = "이 PC의 등록이 해제되었습니다. 다시 등록해 주세요."
+        self.exit_notice = "이 PC의 연결이 끊어졌어요. 관리자에게 받은 코드로 다시 연결해 주세요."
         self._leave(self.RESTART)
 
     def unregister(self) -> None:
@@ -299,7 +299,7 @@ class TrayApp:
         self.popup.hide()
         ok = QMessageBox.question(
             None, APP_NAME,
-            "이 PC의 등록을 해제할까요? 다시 쓰려면 관리자에게 새 등록 코드를 받아야 합니다.",
+            "이 PC의 연결을 끊을까요? 다시 쓰려면 관리자에게 새 코드를 받아야 합니다.",
         )
         if ok != QMessageBox.StandardButton.Yes:
             return

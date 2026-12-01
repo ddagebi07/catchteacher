@@ -71,15 +71,15 @@ class PairDialog(QDialog):
         v = QVBoxLayout(card)
         v.setContentsMargins(20, 18, 20, 18)
         v.setSpacing(10)
-        v.addWidget(label("이 PC를 선생님 계정에 연결합니다", "title"))
+        v.addWidget(label("처음 한 번만 연결해 주세요", "title"))
         if notice:
             n = label(notice)
             n.setObjectName("chip")
             n.setWordWrap(True)
             v.addWidget(n)
         how = label(
-            "관리자에게 받은 등록 코드 8자리를 넣어 주세요. "
-            "관리자는 관리 화면 > 기기에서 '선생님 PC·휴대폰' 코드를 만듭니다.",
+            "관리자(교무실 담당)에게 받은 8자리 코드를 아래에 넣고 '연결'을 눌러 주세요. "
+            "코드가 없으면 관리자에게 '선생님 PC용 코드'를 부탁하세요.",
             muted=True,
         )
         how.setWordWrap(True)
@@ -95,7 +95,7 @@ class PairDialog(QDialog):
 
         self.server = QLineEdit(server_url)
         self.server.setVisible(False)
-        self.server_toggle = button("서버 주소 바꾸기", "link", self._toggle_server)
+        self.server_toggle = button("연결 주소 바꾸기 (관리자용)", "link", self._toggle_server)
         v.addWidget(self.server_toggle, 0, Qt.AlignmentFlag.AlignLeft)
         v.addWidget(self.server)
 
@@ -108,7 +108,7 @@ class PairDialog(QDialog):
         cancel = QPushButton("나중에")
         cancel.clicked.connect(self.reject)
         row.addWidget(cancel)
-        self.ok = button("등록", "primary", self._submit)
+        self.ok = button("연결", "primary", self._submit)
         self.ok.setEnabled(False)
         row.addWidget(self.ok)
         v.addLayout(row)
@@ -131,7 +131,7 @@ class PairDialog(QDialog):
             return
         self.ok.setEnabled(False)
         self.code.setEnabled(False)
-        self.status.setText("등록하는 중…")
+        self.status.setText("연결하는 중이에요. 잠시만 기다려 주세요…")
         server = self.server.text()
 
         def work() -> None:
@@ -147,7 +147,7 @@ class PairDialog(QDialog):
             self.result_reg = reg
             self.accept()
             return
-        self.status.setText(err or "등록하지 못했습니다.")
+        self.status.setText(err or "연결하지 못했어요. 코드를 다시 확인해 주세요.")
         self.status.setObjectName("error")
         self.status.style().polish(self.status)
         self.code.setEnabled(True)

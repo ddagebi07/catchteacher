@@ -41,12 +41,12 @@ def _raise_for(resp: httpx.Response) -> None:
         err = resp.json().get("error", {})
         code, message = err.get("code", "error"), err.get("message") or "요청이 실패했습니다."
     except ValueError:
-        code, message = "error", f"서버 오류({resp.status_code})"
+        code, message = "error", f"잠시 문제가 생겼어요. 잠시 후 다시 시도해 주세요. ({resp.status_code})"
     raise ApiError(resp.status_code, code, message)
 
 
 def _network_error(e: httpx.HTTPError) -> ApiError:
-    return ApiError(0, "network", "서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.")
+    return ApiError(0, "network", "지금은 연결이 어려워요. 인터넷을 확인하고 잠시만 기다린 뒤 다시 눌러 주세요.")
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ class ApiClient:
         code = "".join(code.split()).upper()
         out = self._req("POST", "/devices/pair", {"code": code, "label": label[:100], "client": "agent"})
         if out.get("device_kind") != "teacher_agent" or not out.get("token"):
-            raise ApiError(400, "wrong_code", "선생님용 코드가 아닙니다. 관리자에게 '선생님 PC·휴대폰' 코드를 받아 주세요.")
+            raise ApiError(400, "wrong_code", "선생님 PC용 코드가 아니에요. 관리자에게 '선생님 PC용 코드'를 다시 받아 주세요.")
         return PairResult(out["device_kind"], out["token"])
 
     def me(self) -> dict:

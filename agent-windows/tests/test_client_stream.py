@@ -37,7 +37,7 @@ def test_pair_rejects_non_teacher_code():
     h = lambda req: httpx.Response(200, json={"device_kind": "kiosk", "token": "x"})  # noqa: E731
     with pytest.raises(ApiError) as e:
         ApiClient("https://x.kr", transport=transport(h)).pair("AAAAAAAA", "PC")
-    assert "선생님용" in e.value.message
+    assert "선생님 PC용" in e.value.message
 
 
 def test_server_error_message_is_kept():

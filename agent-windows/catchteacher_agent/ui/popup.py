@@ -143,7 +143,7 @@ class Popup(QWidget):
         auto = button("시간표대로 되돌리기", "link", lambda: self.backend.set_mode("auto"))
         v.addWidget(auto, 0, Qt.AlignmentFlag.AlignLeft)
         v.addSpacing(4)
-        v.addWidget(label("상태 메시지(30자)", muted=True))
+        v.addWidget(label("학생에게 보여 줄 한마디 (30자까지)", muted=True))
         nrow = QHBoxLayout()
         self.note_edit = QLineEdit()
         self.note_edit.setMaxLength(30)
@@ -179,7 +179,7 @@ class Popup(QWidget):
         self.autostart_box = QCheckBox("Windows 시작 시 자동 실행")
         self.autostart_box.toggled.connect(lambda on: self.actions["autostart"](on))
         v.addWidget(self.autostart_box)
-        self.update_box = QCheckBox("새 버전 자동 업데이트")
+        self.update_box = QCheckBox("새 버전이 나오면 알아서 업데이트")
         self.update_box.toggled.connect(lambda on: self.actions["auto_update"](on))
         v.addWidget(self.update_box)
         upd = QHBoxLayout()
@@ -194,7 +194,7 @@ class Popup(QWidget):
         phone = button("휴대폰 등록")
         for b in (sched, phone):
             b.setEnabled(False)
-            b.setToolTip("서버 연결 단계(T2)에서 켜집니다")
+            b.setToolTip("준비 중입니다")
             row.addWidget(b, 1)
         v.addLayout(row)
         if not getattr(self.backend, "is_demo", False):
@@ -202,10 +202,11 @@ class Popup(QWidget):
             self.identity_label = label("", muted=True)
             self.identity_label.setWordWrap(True)
             who.addWidget(self.identity_label, 1)
-            who.addWidget(button("등록 해제", None, self.actions["unregister"]))
+            who.addWidget(button("이 PC 연결 끊기", None, self.actions["unregister"]))
             v.addLayout(who)
         self.signal_label = label("", muted=True)
         self.signal_label.setWordWrap(True)
+        self.signal_label.setVisible(bool(getattr(self.backend, "is_demo", False)))  # 개발용 정보라 일반 사용자에게는 숨긴다
         v.addWidget(self.signal_label)
         if getattr(self.backend, "is_demo", False):
             v.addWidget(label("시험 도구(서버에 연결하지 않음)", muted=True))
@@ -218,7 +219,7 @@ class Popup(QWidget):
         v.addStretch(1)
         bottom = QHBoxLayout()
         bottom.addWidget(label(f"{APP_NAME} {VERSION}", muted=True), 1)
-        bottom.addWidget(button("종료", "danger", self.actions["quit"]))
+        bottom.addWidget(button("프로그램 끝내기", "danger", self.actions["quit"]))
         v.addLayout(bottom)
         return page
 
@@ -278,12 +279,12 @@ class Popup(QWidget):
 
     def render(self, st: ViewState) -> None:
         self.dot.setPixmap(QPixmap.fromImage(render(icon_spec(st), 22)))
-        self.title.setText(status_line(st).split(" · 대기")[0].split(" · 부재중")[0])
+        self.title.setText("연결 중…" if not st.connected else status_line(st).split(" · 대기")[0].split(" · 부재중")[0])
         sel = selected_mode(st) if st.connected else None
         for key, b in self.mode_buttons.items():
             b.setChecked(key == sel)
         if not st.connected:
-            self.mode_hint.setText("서버에 다시 연결되면 바꿀 수 있습니다.")
+            self.mode_hint.setText("연결되면 바로 바꿀 수 있어요. 잠시만 기다려 주세요.")
         elif st.status == "IN_CLASS":
             self.mode_hint.setText("지금은 수업 시간이라 호출을 받지 않습니다. 받으려면 재실을 누르세요.")
         else:
@@ -294,7 +295,7 @@ class Popup(QWidget):
 
     def _render_waitlist(self, st: ViewState) -> None:
         """복도 단말기에서 미리 줄 선 학생. 전화한 뒤 '연락함'을 누르면 서버가 번호까지 지운다."""
-        self.calls_layout.addWidget(label(f"미리 줄선 학생 {len(st.waitlist)}명", "title"))
+        self.calls_layout.addWidget(label(f"미리 줄 선 학생 {len(st.waitlist)}명", "title"))
         if not st.waitlist:
             self.calls_layout.addWidget(label("줄 선 학생이 없습니다.", muted=True))
         for w in st.waitlist:
@@ -311,7 +312,7 @@ class Popup(QWidget):
         clear_layout(self.calls_layout)
         self.cards = []
         if not st.connected:
-            self.calls_layout.addWidget(label("서버 연결이 끊겨 호출을 보여 줄 수 없습니다.", muted=True))
+            self.calls_layout.addWidget(label("연결이 잠시 끊겼어요. 잠시만 기다려 주세요. 연결되면 호출이 자동으로 보입니다.", muted=True))
             self.calls_layout.addStretch(1)
             return
         self.calls_layout.addWidget(label(f"대기 호출 {len(st.pending)}건", "title"))
