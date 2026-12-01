@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">학급 전자칠판</string>
+    <string name="notif_channel">전자칠판 표시</string>
+    <string name="notif_text">학급 정보를 표시하고 있어요</string>
+</resources>

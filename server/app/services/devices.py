@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app import clock
 from app.config import Settings
 from app.errors import ApiError
-from app.models import Device, Office, PairingCode, Student, Teacher
+from app.models import Classroom, Device, Office, PairingCode, Student, Teacher
 from app.security import hash_secret, mask_student_id, new_pair_code, new_token, normalize_pair_code
 from app.services import audit
 
@@ -28,6 +28,8 @@ PAIR_MATRIX: dict[str, dict[str, str]] = {
     "kiosk": {"web": "kiosk"},
     "board": {"web": "board"},
     "admin": {"web": "admin"},
+    # 학급 전자칠판: Android 앱도 WebView 안의 웹 등록 화면을 쓴다(docs/EBOARD_PLAN.md 7.2)
+    "classroom": {"web": "classroom"},
 }
 
 
@@ -43,6 +45,7 @@ def issue_pair_code(
     *,
     teacher_id: int | None = None,
     office_id: int | None = None,
+    classroom_id: int | None = None,
     ttl: timedelta,
 ) -> tuple[str, PairingCode]:
     if kind not in PAIR_MATRIX:
@@ -51,12 +54,15 @@ def issue_pair_code(
         raise ValueError("교사 코드에는 teacher_id가 필요합니다")
     if kind in ("office_monitor", "kiosk", "board") and office_id is None:
         raise ValueError("장비 코드에는 office_id가 필요합니다")
+    if kind == "classroom" and classroom_id is None:
+        raise ValueError("전자칠판 코드에는 classroom_id가 필요합니다")
     code = new_pair_code()
     row = PairingCode(
         code_hash=hash_secret(code),
         kind=kind,
         teacher_id=teacher_id,
         office_id=office_id,
+        classroom_id=classroom_id,
         expires_at=clock.now() + ttl,
     )
     db.add(row)
@@ -90,10 +96,17 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
         office = db.get(Office, row.office_id)
         if office is None or not office.active:
             return None
-    return _create_device(db, device_kind, row.teacher_id, row.office_id, label)
+    if row.classroom_id is not None:
+        room = db.get(Classroom, row.classroom_id)
+        if room is None or not room.active:
+            return None
+    return _create_device(db, device_kind, row.teacher_id, row.office_id, label, row.classroom_id)
 
 
-def _create_device(db: Session, device_kind: str, teacher_id: int | None, office_id: int | None, label: str) -> Issued:
+def _create_device(
+    db: Session, device_kind: str, teacher_id: int | None, office_id: int | None, label: str,
+    classroom_id: int | None = None,
+) -> Issued:
     now = clock.now()
     if device_kind == "teacher_agent":
         # 기본안(질문 B10): 교사당 노트북 1대. 새로 등록하면 이전 것을 폐기한다.
@@ -113,6 +126,7 @@ def _create_device(db: Session, device_kind: str, teacher_id: int | None, office
         token_hash=hash_secret(token),
         teacher_id=teacher_id,
         office_id=office_id,
+        classroom_id=classroom_id,
         label=label.strip()[:100],
         created_at=now,
         last_seen_at=now,

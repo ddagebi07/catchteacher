@@ -1,0 +1,39 @@
+# 학급 전자칠판 앱(docs/EBOARD_PLAN.md 7.2): 디버그 APK를 만든다. 서명 키는 쓰지 않는다.
+# 결과 APK는 이 실행의 Artifacts(classroom-android-apk)에서 내려받는다.
+name: classroom-android
+
+on:
+  push:
+    paths:
+      - "classroom-android/**"
+      - ".github/workflows/classroom-android.yml"
+  pull_request:
+    paths:
+      - "classroom-android/**"
+      - ".github/workflows/classroom-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # 기본값 'tools' 패키지는 더 이상 없어 실패한다. 필요한 것만 받는다.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - run: gradle -p classroom-android assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classroom-android-apk
+          path: classroom-android/app/build/outputs/apk/debug/*.apk

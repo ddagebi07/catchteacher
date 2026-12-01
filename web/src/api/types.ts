@@ -1,5 +1,5 @@
 export type DeviceKind =
-  | "teacher_agent" | "teacher_web" | "teacher_app" | "student_web" | "office_monitor" | "kiosk" | "board" | "admin";
+  | "teacher_agent" | "teacher_web" | "teacher_app" | "student_web" | "office_monitor" | "kiosk" | "board" | "admin" | "classroom";
 export type PresenceStatus = "PRESENT" | "IN_CLASS" | "AWAY";
 export type CallMode = "FREE" | "DND";
 export type CallCategory = "question" | "consult" | "submit" | "etc";
@@ -13,6 +13,7 @@ export interface Me {
   teacher?: { id: number; name: string; office_id: number } | null;
   office?: { id: number; name: string } | null;
   can_admin?: boolean;
+  classroom?: { id: number; grade: number; class_no: number; label: string } | null;
 }
 
 export interface Office { id: number; name: string; location?: string | null }

@@ -5,7 +5,8 @@ import { tName } from "../components/common";
 import "./admin.css";
 
 // 기기 등록 코드 발급과 기기 목록·폐기(사용자 지시 2026-12-01). 코드는 이 화면에서 한 번만 보인다.
-type Target = "teacher" | "kiosk" | "board" | "admin";
+type Target = "teacher" | "kiosk" | "board" | "admin" | "classroom";
+interface Room { id: number; label: string; active: boolean }
 interface Named { id: number; name: string; active: boolean; office_id?: number }
 interface Roster { offices: Named[]; teachers: Named[] }
 interface Issued { code: string; expires_at: string; target: Target; for_name: string }
@@ -18,17 +19,19 @@ const TARGETS: { k: Target; label: string; page: string; where: string }[] = [
   { k: "teacher", label: "선생님 PC·휴대폰", page: "/teacher", where: "선생님 기기" },
   { k: "kiosk", label: "복도 화면", page: "/kiosk", where: "복도 기기(토스프론트)" },
   { k: "board", label: "교무실 공용 화면", page: "/board", where: "교무실 공용 화면(스탠바이미)" },
+  { k: "classroom", label: "학급 전자칠판", page: "/classroom", where: "학급 전자칠판(칠판 앱)" },
   { k: "admin", label: "관리자", page: "/admin", where: "새 관리자 기기" },
 ];
 const KIND_LABEL: Record<string, string> = {
   teacher_web: "선생님 웹", teacher_app: "선생님 앱", teacher_agent: "선생님 노트북", kiosk: "복도 화면",
-  board: "교무실 공용 화면", office_monitor: "교무실 모니터", student_web: "학생 웹", admin: "관리자",
+  board: "교무실 공용 화면", office_monitor: "교무실 모니터", student_web: "학생 웹", admin: "관리자", classroom: "학급 전자칠판",
 };
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" }) : "-";
 
 export function AdminDevicesPage() {
   const [roster, setRoster] = useState<Roster | null>(null);
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [target, setTarget] = useState<Target>("teacher");
   const [pick, setPick] = useState<number | "">("");
@@ -39,8 +42,9 @@ export function AdminDevicesPage() {
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
-    const [r, d] = await Promise.all([get<Roster>("/admin/roster"), get<DeviceRow[]>("/admin/devices")]);
+    const [r, d, c] = await Promise.all([get<Roster>("/admin/roster"), get<DeviceRow[]>("/admin/devices"), get<Room[]>("/admin/classrooms")]);
     setRoster(r);
+    setRooms(c);
     setDevices(d);
   }, []);
   useEffect(() => {
@@ -49,14 +53,16 @@ export function AdminDevicesPage() {
 
   const choices = !roster ? [] : target === "teacher"
     ? roster.teachers.filter((t) => t.active).map((t) => ({ id: t.id, name: tName(t.name) }))
-    : target === "admin" ? [] : roster.offices.filter((o) => o.active).map((o) => ({ id: o.id, name: o.name }));
+    : target === "admin" ? [] : target === "classroom" ? rooms.filter((c) => c.active).map((c) => ({ id: c.id, name: c.label }))
+    : roster.offices.filter((o) => o.active).map((o) => ({ id: o.id, name: o.name }));
 
   const issue = async () => {
     setMsg(null);
     setIssued(null);
     setCopied(false);
     try {
-      const body = target === "teacher" ? { target, teacher_id: pick } : target === "admin" ? { target } : { target, office_id: pick };
+      const body = target === "teacher" ? { target, teacher_id: pick } : target === "admin" ? { target }
+        : target === "classroom" ? { target, classroom_id: pick } : { target, office_id: pick };
       setIssued(await post<Issued>("/admin/pair-codes", body));
       setDevices(await get<DeviceRow[]>("/admin/devices"));
     } catch (e) {
@@ -95,9 +101,9 @@ export function AdminDevicesPage() {
             ))}
           </div>
           {target !== "admin" && (
-            <select className="input" value={pick} aria-label={target === "teacher" ? "선생님" : "교무실"}
+            <select className="input" value={pick} aria-label={target === "teacher" ? "선생님" : target === "classroom" ? "학급" : "교무실"}
               onChange={(e) => setPick(e.target.value ? Number(e.target.value) : "")}>
-              <option value="">{target === "teacher" ? "선생님 고르기" : "교무실 고르기"}</option>
+              <option value="">{target === "teacher" ? "선생님 고르기" : target === "classroom" ? "학급 고르기" : "교무실 고르기"}</option>
               {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )}

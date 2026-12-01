@@ -37,8 +37,9 @@ DEVICE_KINDS = (
     "kiosk",
     "board",
     "admin",
+    "classroom",
 )
-PAIRING_KINDS = ("teacher", "teacher_phone", "office_monitor", "kiosk", "board", "admin")
+PAIRING_KINDS = ("teacher", "teacher_phone", "office_monitor", "kiosk", "board", "admin", "classroom")
 PERIOD_KINDS = ("class", "break", "lunch", "after")
 CALL_CATEGORIES = ("question", "consult", "submit", "etc")
 CALL_STATUSES = (
@@ -99,6 +100,8 @@ class Device(Base):
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"))
     student_id: Mapped[str | None] = mapped_column(ForeignKey("students.student_id"))
     office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"))
+    # 학급 전자칠판(kind='classroom')의 학급. docs/EBOARD_PLAN.md 3장.
+    classroom_id: Mapped[int | None] = mapped_column(ForeignKey("classrooms.id"), default=None)
     label: Mapped[str] = mapped_column(String(100), default="")
     shared: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -115,6 +118,7 @@ class PairingCode(Base):
     kind: Mapped[str] = mapped_column(String(20))
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"))
     office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"))
+    classroom_id: Mapped[int | None] = mapped_column(ForeignKey("classrooms.id"), default=None)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
@@ -199,6 +203,8 @@ class TimetableEntry(Base):
     period_no: Mapped[int] = mapped_column(Integer)
     # 수업하는 곳(학급 '1-1' 등). 수업 중일 때 화면에 '1-1 수업 중'으로 보인다(사용자 지시 2026-12-01).
     place: Mapped[str | None] = mapped_column(String(50), default=None)
+    # 과목명(학급 전자칠판 시간표, 사용자 답 2026-12-01 "과목: 기존 DB"). 한글 시간표 파일에서 읽는다(docs/EBOARD_PLAN.md 6.1).
+    subject: Mapped[str | None] = mapped_column(String(30), default=None)
 
 
 class CalendarDay(Base):
@@ -397,3 +403,170 @@ class TeacherAbsence(Base):
     teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
     weekday: Mapped[int] = mapped_column(Integer)
     from_period_no: Mapped[int | None] = mapped_column(Integer, default=None)
+
+
+# ── 학급 전자칠판(docs/EBOARD_PLAN.md) ─────────────────────
+STUDENT_CALL_STATUSES = ("PENDING", "COMING", "DONE", "CANCELLED", "EXPIRED")
+STUDENT_CALL_PLACE_KINDS = ("office", "place")  # office: 부르는 교사의 교무실 자리, place: call_places의 장소
+ANNOUNCEMENT_SCOPES = ("school", "grade", "class")
+CLASSROOM_MODES = ("ticker", "full", "off")
+
+
+class School(Base):
+    """학교. 한 서버에 여러 학교를 둔다(사용자 결정 2026-12-01). 전자칠판 기능의 표는 처음부터 school_id로 나눈다.
+    기존 표(교무실·교사·시간표·기기 등)에 학교를 넣는 일은 docs/EBOARD_PLAN.md 10장의 별도 단계(T1)."""
+
+    __tablename__ = "schools"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Classroom(Base):
+    """학급. label('1-1')은 기존 timetable.place와 같은 꼴이라 학급 시간표를 교사 시간표에서 뒤집어 읽는다."""
+
+    __tablename__ = "classrooms"
+    __table_args__ = (
+        UniqueConstraint("school_id", "grade", "class_no", name="uq_classrooms_school_grade_class"),
+        CheckConstraint("grade BETWEEN 1 AND 9 AND class_no BETWEEN 1 AND 99", name="ck_classrooms_range"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
+    grade: Mapped[int] = mapped_column(Integer)
+    class_no: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(10))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    homeroom_teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"), default=None)
+
+
+class ClassroomState(Base):
+    """칠판 앱이 주기적으로 보고하는 상태. 접속 여부는 SSE 구독으로 따로 안다."""
+
+    __tablename__ = "classroom_states"
+    __table_args__ = (CheckConstraint(_in("mode", CLASSROOM_MODES), name="ck_classroom_states_mode"),)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(10))
+    overlay_ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    app_version: Mapped[str] = mapped_column(String(30), default="")
+    screen: Mapped[str] = mapped_column(String(30), default="")
+    reported_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class SiteSetting(Base):
+    """학교마다 다른 정보(학교 이름, 서비스 이름, NEIS 교육청·학교 코드 등). 코드에 적지 않고 관리 화면에서 정한다
+    (사용자 지시 2026-12-01: 다른 학교로 넓힐 수 있게 어떤 정보도 하드코딩하지 않는다). 키 목록은 services/site.py."""
+
+    __tablename__ = "site_settings"
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON)
+
+
+class CallPlace(Base):
+    """학생 호출 장소(상담실, 보건실 등). 관리자가 정한다. '교무실(교사별)'은 표가 아니라 부르는 교사의 교무실이다."""
+
+    __tablename__ = "call_places"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
+    name: Mapped[str] = mapped_column(String(50))
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class LessonPlace(Base):
+    """학급의 요일·교시별 수업 장소(특별실 등). 사용자 답 2026-12-01 "장소: 추가 DB". 없으면 그 학급 교실."""
+
+    __tablename__ = "lesson_places"
+    __table_args__ = (UniqueConstraint("classroom_id", "weekday", "period_no", name="uq_lesson_places_slot"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"))
+    weekday: Mapped[int] = mapped_column(Integer)
+    period_no: Mapped[int] = mapped_column(Integer)
+    place: Mapped[str] = mapped_column(String(50))
+
+
+class StudentCall(Base):
+    """교직원 → 학생 호출. 학생 개인 기기 → 학급 칠판 순서로 알린다. 학번 외 개인정보는 없다."""
+
+    __tablename__ = "student_calls"
+    __table_args__ = (
+        CheckConstraint(_in("status", STUDENT_CALL_STATUSES), name="ck_student_calls_status"),
+        CheckConstraint(_in("place_kind", STUDENT_CALL_PLACE_KINDS), name="ck_student_calls_place"),
+        CheckConstraint("level BETWEEN 0 AND 2", name="ck_student_calls_level"),
+        Index(
+            "uq_student_calls_open_student",
+            "student_id",
+            unique=True,
+            sqlite_where=text("status IN ('PENDING', 'COMING')"),
+        ),
+        Index("ix_student_calls_classroom_status", "classroom_id", "status"),
+        Index("ix_student_calls_next_escalation", "next_escalation_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(20))
+    classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"))
+    number: Mapped[int] = mapped_column(Integer)
+    place_kind: Mapped[str] = mapped_column(String(10))
+    office_id: Mapped[int | None] = mapped_column(ForeignKey("offices.id"), default=None)
+    place_id: Mapped[int | None] = mapped_column(ForeignKey("call_places.id"), default=None)
+    place_label: Mapped[str] = mapped_column(String(60))  # 보낼 때의 표시 이름(장소 이름이 바뀌어도 그대로)
+    teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"), default=None)
+    caller_name: Mapped[str] = mapped_column(String(50))
+    origin_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
+    status: Mapped[str] = mapped_column(String(10))
+    level: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    next_escalation_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    responded_via: Mapped[str | None] = mapped_column(String(10), default=None)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+
+class StudentCallDelivery(Base):
+    __tablename__ = "student_call_deliveries"
+    __table_args__ = (
+        CheckConstraint("channel IN ('student', 'board')", name="ck_scd_channel"),
+        CheckConstraint("result IN ('sent', 'skipped')", name="ck_scd_result"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    call_id: Mapped[str] = mapped_column(ForeignKey("student_calls.id"))
+    level: Mapped[int] = mapped_column(Integer)
+    channel: Mapped[str] = mapped_column(String(10))
+    result: Mapped[str] = mapped_column(String(10))
+    at: Mapped[datetime] = mapped_column(UTCDateTime)
+    detail: Mapped[str] = mapped_column(String(200), default="")
+
+
+class Announcement(Base):
+    __tablename__ = "announcements"
+    __table_args__ = (
+        CheckConstraint(_in("scope", ANNOUNCEMENT_SCOPES), name="ck_announcements_scope"),
+        CheckConstraint("starts_at < ends_at", name="ck_announcements_period"),
+        Index("ix_announcements_ends_at", "ends_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"))
+    title: Mapped[str] = mapped_column(String(60))
+    body: Mapped[str] = mapped_column(String(1000), default="")
+    author_teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"), default=None)
+    author_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), default=None)
+    author_name: Mapped[str] = mapped_column(String(50))  # 작성 당시 이름(이름이 바뀌어도 그대로)
+    scope: Mapped[str] = mapped_column(String(10))
+    grade: Mapped[int | None] = mapped_column(Integer, default=None)
+    class_no: Mapped[int | None] = mapped_column(Integer, default=None)
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    ends_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+
+class NeisCache(Base):
+    """NEIS에서 가져온 값(필요한 칸만). kind: timetable(key='YYYY-MM-DD:학년-반'), meal(key=날짜), schedule(key='YYYY-MM')."""
+
+    __tablename__ = "neis_cache"
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    payload: Mapped[Any] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)

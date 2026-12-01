@@ -39,7 +39,9 @@ STUDENT_KINDS = ("student_web",)
 KIOSK_KINDS = ("kiosk",)
 DISPLAY_KINDS = ("office_monitor", "board")
 ADMIN_KINDS = ("admin",)
-ALL_KINDS = TEACHER_KINDS + STUDENT_KINDS + KIOSK_KINDS + DISPLAY_KINDS + ADMIN_KINDS
+CLASSROOM_KINDS = ("classroom",)  # 학급 전자칠판(docs/EBOARD_PLAN.md)
+STAFF_KINDS = TEACHER_KINDS + ADMIN_KINDS  # 교직원 화면(학생 호출·공지·칠판 목록). 모든 선생님(사용자 답 2026-12-01)
+ALL_KINDS = TEACHER_KINDS + STUDENT_KINDS + KIOSK_KINDS + DISPLAY_KINDS + ADMIN_KINDS + CLASSROOM_KINDS
 
 
 @dataclass

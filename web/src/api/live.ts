@@ -9,7 +9,9 @@ export type LiveEvent = { type: string; data: any };
 export type ConnState = "connecting" | "live" | "polling" | "offline";
 
 const BACKOFF = [1, 2, 4, 8, 16, 30];
-const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "roster.changed", "appointment.changed", "waitlist.changed"];
+const EVENTS = ["presence.changed", "call.created", "call.alert", "call.announce", "call.closed", "layout.changed", "roster.changed", "appointment.changed", "waitlist.changed",
+  // 학급 전자칠판(docs/EBOARD_PLAN.md 9장)
+  "student_call.alert", "student_call.changed", "announcement.changed", "classroom.phase", "classroom.status"];
 
 export function useLive(onEvent?: (e: LiveEvent) => void, enabled = true) {
   const [snap, setSnap] = useState<Snapshot | null>(null);

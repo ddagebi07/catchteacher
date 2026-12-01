@@ -128,7 +128,8 @@ else
 fi
 # 자동 업데이트 설정이 없는 예전 설정 파일에는 기본값을 붙인다(main에 합쳐진 변경만 반영).
 grep -q '^TC_AUTO_UPDATE=' "$ETC/env" || printf '\n# 자동 업데이트(10분마다): 이 브랜치에 새 커밋이 있으면 설치\nTC_AUTO_UPDATE=true\n' >> "$ETC/env"
-grep -q '^TC_AUTO_UPDATE_REF=' "$ETC/env" || echo 'TC_AUTO_UPDATE_REF=main' >> "$ETC/env"
+# 처음 설치할 때 TC_AUTO_UPDATE_REF를 주면 그 브랜치를 따른다(개발 서버는 dev). 없으면 main.
+grep -q '^TC_AUTO_UPDATE_REF=' "$ETC/env" || echo "TC_AUTO_UPDATE_REF=${TC_AUTO_UPDATE_REF:-main}" >> "$ETC/env"
 chown root:root "$ETC/env"
 chmod 600 "$ETC/env"
 

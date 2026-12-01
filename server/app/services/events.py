@@ -25,6 +25,8 @@ class Subscriber:
     loop: asyncio.AbstractEventLoop
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(QUEUE_MAX))
     closed: bool = False
+    classroom_id: int | None = None  # 학급 전자칠판(kind='classroom')
+    student_id: str | None = None  # 학생 개인 기기(student_web)
 
 
 Target = Callable[[Subscriber], bool]
@@ -115,3 +117,25 @@ def device(device_id: int) -> Target:
 
 def any_of(*targets: Target) -> Target:
     return lambda s: any(t(s) for t in targets)
+
+
+# ── 학급 전자칠판(docs/EBOARD_PLAN.md) ─────────────────
+STAFF = TEACHER | {"admin"}
+
+
+def classroom_boards(classroom_id: int) -> Target:
+    return lambda s: s.kind == "classroom" and s.classroom_id == classroom_id
+
+
+def all_classroom_boards(s: Subscriber) -> bool:
+    return s.kind == "classroom"
+
+
+def student_devices(student_id: str) -> Target:
+    """학생 개인 기기(학생 호출 1단계). 학생 웹·앱이 생기면 여기로 받는다."""
+    return lambda s: s.kind == "student_web" and s.student_id == student_id
+
+
+def staff(s: Subscriber) -> bool:
+    """교직원 화면(교사 기기·관리자). 칠판 상태 목록 갱신용."""
+    return s.kind in STAFF

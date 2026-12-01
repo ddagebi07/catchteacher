@@ -16,6 +16,9 @@ import { BoardPage } from "./pages/BoardPage";
 import { KioskPage } from "./pages/KioskPage";
 import { TeacherPage } from "./pages/TeacherPage";
 import { UpdateWatcher } from "./components/UpdateWatcher";
+import { ClassroomPage } from "./pages/ClassroomPage";
+import { StaffBoardsPage, StaffCallPage, StaffNoticesPage } from "./pages/StaffPages";
+import { AdminSitePage } from "./pages/AdminSitePage";
 
 function Home() {
   return (
@@ -25,6 +28,8 @@ function Home() {
       <Link className="card" to="/kiosk">복도 화면 (학생 호출)</Link>
       <Link className="card" to="/teacher">교사 화면 (상태 전환, 호출 확인)</Link>
       <Link className="card" to="/board">교무실 공용 화면 (호출 알림)</Link>
+      <Link className="card" to="/staff">교직원 (학생 호출, 공지, 전자칠판)</Link>
+      <Link className="card" to="/classroom">학급 전자칠판</Link>
       <Link className="card" to="/download">선생님 PC 프로그램 내려받기</Link>
       <Link className="card" to="/admin">관리자 · 자리 배치, 명단, 시간표, 기기 등록</Link>
     </main>
@@ -40,6 +45,15 @@ function AdminGate({ children }: { children: () => React.ReactNode }) {
       title="관리자"
       hint="관리자 CLI에서 'pair-code admin'으로 발급한 코드를 넣으세요. 관리자 권한을 받은 선생님은 교사 화면으로 등록한 기기에서 바로 열립니다."
     >
+      {children}
+    </DeviceGate>
+  );
+}
+
+/** 교직원 화면: 선생님 기기(웹·앱)와 관리자 기기. 학생 호출·공지는 모든 선생님이 쓴다(사용자 답 2026-12-01). */
+function StaffGate({ children }: { children: () => React.ReactNode }) {
+  return (
+    <DeviceGate kinds={["teacher_web", "teacher_app", "admin"]} title="교직원" hint="교사 화면과 같은 선생님 등록 코드를 넣으세요.">
       {children}
     </DeviceGate>
   );
@@ -79,6 +93,18 @@ function App() {
           </DeviceGate>
         }
       />
+      <Route
+        path="/classroom"
+        element={
+          <DeviceGate kinds={["classroom"]} title="학급 전자칠판" hint="관리자가 관리 화면 '기기 등록'에서 학급 전자칠판 코드를 발급해요.">
+            {() => <ClassroomPage />}
+          </DeviceGate>
+        }
+      />
+      <Route path="/staff" element={<StaffGate>{() => <StaffCallPage />}</StaffGate>} />
+      <Route path="/staff/notices" element={<StaffGate>{() => <StaffNoticesPage />}</StaffGate>} />
+      <Route path="/staff/boards" element={<StaffGate>{() => <StaffBoardsPage />}</StaffGate>} />
+      <Route path="/admin/site" element={<AdminGate>{() => <AdminSitePage />}</AdminGate>} />
       <Route path="/admin" element={<AdminGate>{() => <AdminLayoutPage />}</AdminGate>} />
       <Route path="/admin/roster" element={<AdminGate>{() => <AdminRosterPage />}</AdminGate>} />
       <Route path="/admin/schedule" element={<AdminGate>{() => <AdminSchedulePage />}</AdminGate>} />

@@ -16,7 +16,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_csv, admin_devices, agent, appointments, board, calls, devices, duties, layout, roster, stream, students, teachers, waitlist
+from app.api import admin_classrooms, admin_csv, admin_devices, agent, appointments, board, calls, classroom, devices, duties, layout, roster, staff, stream, students, teachers, waitlist
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -36,6 +36,8 @@ def _tick(settings: Settings) -> None:
     from app.services import escalation
     from app.services import presence as presence_service
     from app.services import waitlist as waitlist_service
+    from app.services import announcements, classrooms
+    from app.services import student_calls
 
     with session_scope() as db:
         call_service.expire_due(db)
@@ -43,6 +45,11 @@ def _tick(settings: Settings) -> None:
         call_service.announce_due(db, settings)
         presence_service.expire_notes(db)
         waitlist_service.purge_old(db)
+        # 학급 전자칠판(docs/EBOARD_PLAN.md)
+        student_calls.expire_due(db)
+        student_calls.escalate_due(db, settings)
+        announcements.refresh_due(db)
+        classrooms.publish_phases(db)
         # 재실 자동 판정(시간표·근무 시간)은 10초마다(PLAN 3.1)
         mono = time.monotonic()
         if mono - _last_presence_refresh >= PRESENCE_REFRESH_S:
@@ -50,6 +57,43 @@ def _tick(settings: Settings) -> None:
             presence_service.refresh_all(db, settings)
             class_notice.notify_due(db, settings)
             lunch_ask.ask_due(db, settings)
+
+
+NEIS_CHECK_S = 600
+NEIS_MAX_AGE_S = 6 * 3600
+
+
+def _neis_tick(settings: Settings) -> None:
+    """NEIS 급식·학사일정을 6시간마다 가져온다. 바깥 서버라 느릴 수 있어 1초 스케줄러와 따로 돈다."""
+    from app import clock
+    from app.models import NeisCache
+    from app.services import neis
+
+    from app.services import tenancy
+
+    with session_scope() as db:
+        school_ids = tenancy.active_school_ids(db)
+    for sid in school_ids:  # 학교마다 따로 커밋(한 학교가 실패해도 다른 학교는 갱신)
+        with session_scope() as db:
+            if not neis.enabled(db, settings, sid):
+                continue
+            row = db.get(NeisCache, (sid, "meal", clock.local_now().date().isoformat()))
+            if row is not None and (clock.now() - row.fetched_at).total_seconds() < NEIS_MAX_AGE_S:
+                continue
+            try:
+                neis.refresh(db, settings, sid, clock.local_now().date())
+            except neis.NeisError as e:
+                log.warning("NEIS 갱신 실패(학교 %s): %s", sid, e)
+
+
+async def _neis_loop(stop: asyncio.Event, settings: Settings) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(_neis_tick, settings)
+        except Exception:  # noqa: BLE001
+            log.exception("NEIS 갱신 오류")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=NEIS_CHECK_S)
 
 
 async def _scheduler(stop: asyncio.Event, settings: Settings) -> None:
@@ -71,10 +115,11 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
         global _last_presence_refresh
         _last_presence_refresh = float("-inf")  # 시작하자마자 한 번 계산
         stop = asyncio.Event()
-        task = asyncio.create_task(_scheduler(stop, settings)) if run_scheduler else None
+        tasks = [asyncio.create_task(_scheduler(stop, settings)), asyncio.create_task(_neis_loop(stop, settings))] \
+            if run_scheduler else []
         yield
         stop.set()
-        if task:
+        for task in tasks:
             await task
 
     app = FastAPI(
@@ -108,7 +153,8 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
             log.exception("DB 상태 확인 실패")
             return Health(ok=False, db=False)
 
-    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, waitlist, duties, stream, agent):
+    for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, waitlist, duties, stream, agent,
+                   staff, classroom, admin_classrooms):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)
