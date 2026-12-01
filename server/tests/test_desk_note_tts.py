@@ -114,35 +114,18 @@ def _tick(settings):
         return announce_due(db, settings)
 
 
-def test_tts_unanswered_repeats_until_answer(world, bare_client, settings):
-    settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT = "unanswered", 60, 3
+def test_tts_unanswered_old_setting_reads_once_immediately(world, bare_client, settings):
+    """옛 설정(unanswered)이 남아 있어도 1분 뒤 다시 읽지 않고 화면에 뜨는 순간 한 번만 읽는다(사용자 지시 2026-12-01)."""
+    settings.BOARD_TTS_MODE = "unanswered"
     w = world
     present(bare_client, w["teacher1"])
     loop, sub = _board(w)
-    cid = call(bare_client, w).json()["id"]
-    assert _tick(settings) == 0
-    clock.advance(seconds=59)
-    assert _tick(settings) == 0
-    clock.advance(seconds=1)
-    assert _tick(settings) == 1
-    clock.advance(seconds=60)
-    assert _tick(settings) == 1
-    bare_client.post(f"/api/calls/{cid}/respond", json={"action": "now"}, headers=w["teacher1"])
-    clock.advance(seconds=60)
-    assert _tick(settings) == 0  # 응답하면 멈춘다
-    assert _drain(loop, sub) == ["call.alert", "call.announce", "call.announce", "call.closed"]
-
-
-def test_tts_unanswered_stops_at_repeat_limit(world, bare_client, settings):
-    settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT = "unanswered", 30, 2
-    w = world
-    present(bare_client, w["teacher1"])
     call(bare_client, w)
-    counts = []
-    for _ in range(4):
-        clock.advance(seconds=30)
-        counts.append(_tick(settings))
-    assert counts == [1, 1, 0, 0]
+    assert _tick(settings) == 1
+    for _ in range(5):
+        clock.advance(seconds=60)
+        assert _tick(settings) == 0  # 1분 뒤에도, 그 뒤에도 다시 울리지 않는다
+    assert _drain(loop, sub) == ["call.alert", "call.announce"]
 
 
 def test_tts_immediate_once(world, bare_client, settings):
@@ -173,18 +156,4 @@ def test_tts_off(world, bare_client, settings):
     present(bare_client, w["teacher1"])
     call(bare_client, w)
     clock.advance(seconds=100)
-    assert _tick(settings) == 0
-
-
-def test_tts_unanswered_once_after_one_minute(world, bare_client, settings):
-    # 선택 설정(unanswered): 화면 단계에 온 뒤 1분간 응답이 없으면 한 번 읽는다. 기본은 immediate(화면에 뜨는 순간).
-    settings.BOARD_TTS_MODE, settings.BOARD_TTS_DELAY_S, settings.BOARD_TTS_REPEAT = "unanswered", 60, 1
-    w = world
-    present(bare_client, w["teacher1"])
-    call(bare_client, w)
-    clock.advance(seconds=59)
-    assert _tick(settings) == 0
-    clock.advance(seconds=1)
-    assert _tick(settings) == 1
-    clock.advance(seconds=60)
     assert _tick(settings) == 0

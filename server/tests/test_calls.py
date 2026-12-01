@@ -124,7 +124,7 @@ def test_expiry_twice_keeps_teacher_callable(world, bare_client):
     present(bare_client, w["teacher1"])
     for sid in ("10111", "20222"):
         cid = call(bare_client, w, sid=sid).json()["id"]
-        clock.advance(seconds=179)
+        clock.advance(seconds=119)
         with session_scope() as db:
             assert expire_due(db) == 0
         # 만료 직전 응답은 성공할 수 있지만 여기서는 응답하지 않는다
