@@ -47,7 +47,7 @@ def test_status_line():
     st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1), call(2, "EXPIRED")))
     assert status_line(st) == "재실 · 호출 가능 · 대기 호출 1건 · 부재중 1건"
     assert status_line(ViewState(True, "IN_CLASS")) == "수업 중 · 호출 불가"
-    assert status_line(ViewState(True, "PRESENT", "DND")) == "재실 · 방해 금지"
+    assert status_line(ViewState(True, "PRESENT", "DND")) == "재실 · 방해금지"
 
 
 def test_mask_student():

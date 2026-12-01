@@ -62,7 +62,7 @@ class DemoBackend(QObject):
 
         def apply() -> None:
             calls = self.state.calls
-            if call_mode == "DND":  # 방해 금지가 되는 순간 대기 호출은 UNAVAILABLE(PLAN 3.1.1)
+            if call_mode == "DND":  # 방해금지가 되는 순간 대기 호출은 UNAVAILABLE(PLAN 3.1.1)
                 calls = tuple(replace(c, status="UNAVAILABLE") if c.is_pending else c for c in calls)
                 for c in self.state.pending:
                     self.closed.emit(c.id)
