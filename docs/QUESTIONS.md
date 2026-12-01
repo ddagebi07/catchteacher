@@ -56,3 +56,6 @@
 | --- | --- | --- | --- |
 | D1 | StanbyME에서 누르지 않고 알림음이 자동으로 나지 않으면 | 아침에 한 번 "소리 켜기"를 누르는 운영 절차 | |
 | D2 | PLAN에 없는 경로 `DELETE /teacher/availability/{id}` (PLAN은 경로를 적지 않음) | 이 형태로 둠 | |
+
+## E. 교사 PC 툴바 스위치
+질문 Q1~Q33은 `docs/TOOLBAR_PLAN.md` 9장에 있다(2026-12-01).
