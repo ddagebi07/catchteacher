@@ -95,7 +95,7 @@ def status_label(st: ViewState) -> str:
 
 
 def icon_color(st: ViewState) -> IconColor:
-    """청: 재실·호출 가능 / 적: 재실이지만 호출 불가(방해 금지, 수업 중, 응답 어려움) / 회: 부재."""
+    """청: 재실·호출 가능 / 적: 재실이지만 호출 불가(방해 금지, 수업 중) / 회: 부재."""
     if st.status == "AWAY":
         return "gray"
     if st.status == "PRESENT" and st.callable:

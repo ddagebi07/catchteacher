@@ -73,6 +73,7 @@ class Teacher(Base):
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
     name: Mapped[str] = mapped_column(String(50))
     auto_approve: Mapped[bool] = mapped_column(Boolean, default=False)
+    # unresponsive, missed_streak 열은 쓰지 않는다(응답 어려움 상태 폐지 2026-12-01). 테이블 재작성을 피하려고 열은 남긴다.
     unresponsive: Mapped[bool] = mapped_column(Boolean, default=False)
     missed_streak: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

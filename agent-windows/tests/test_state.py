@@ -16,7 +16,7 @@ def test_colors_follow_server_values():
     assert icon_color(ViewState(True, "PRESENT", "FREE", True)) == "blue"
     assert icon_color(ViewState(True, "PRESENT", "DND", False)) == "red"
     assert icon_color(ViewState(True, "IN_CLASS", "FREE", False)) == "red"
-    # 재실·Free지만 서버가 호출 불가라고 하면(응답 어려움) 적색
+    # 재실·Free인데 서버가 호출 불가라고 하면(서버 값을 그대로 따른다) 적색
     assert icon_color(ViewState(True, "PRESENT", "FREE", False)) == "red"
     assert icon_color(ViewState(True, "AWAY", "FREE", False)) == "gray"
     assert icon_color(ViewState(True, "AWAY", "DND", False)) == "gray"

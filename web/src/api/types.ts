@@ -27,7 +27,6 @@ export interface TeacherStatus {
   status: PresenceStatus;
   call_mode: CallMode;
   callable: boolean;
-  unresponsive: boolean;
   /** 교사가 쓴 상태 메시지(예: 회의 중, 13시 복귀). 없으면 빈 문자열 */
   note?: string;
   note_until?: string | null;

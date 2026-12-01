@@ -153,8 +153,8 @@ teacher-call/
 - `calendar_days`의 `use_weekday` 날짜는 주말이어도 근무일이며, 지정한 요일의 시간표를 쓴다.
 - 재실의 `AUTO` 선택은 재실 override 삭제다.
 - 재계산 시점: 신호 수신, override 변경, 10초 주기 스케줄러. 값이 바뀔 때만 `presence`를 갱신하고 이벤트를 보낸다.
-- 호출 가능 조건: `status == PRESENT and call_mode == FREE and not unresponsive`.
-- 연속 2건이 EXPIRED면 `unresponsive=true`, 화면에 "응답 어려움". 교사의 응답, 상태 변경, 잠금 해제 중 하나가 오면 해제하고 `missed_streak=0`.
+- 호출 가능 조건: `status == PRESENT and call_mode == FREE`.
+- "응답 어려움"(연속 2건 만료) 상태는 없앴다(사용자 지시 2026-12-01). `teachers.unresponsive`·`missed_streak` 열은 쓰지 않고 남겨 둔다.
 - 알려진 한계: 근무 시간에 노트북을 들고 회의에 가면 재실로 보인다. 수동 전환으로 해결한다.
 
 #### 3.1.1 호출 가능 설정 (Free / 방해 금지)
@@ -276,7 +276,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | POST /devices/pair | 미인증 | `{code, label, client}` → `{device_kind, token?}` 웹은 쿠키, 앱·장비는 토큰 |
 | GET /me | 모든 기기 | 역할과 연결 대상 |
 | GET /offices | 등록 기기 | 교무실 목록 |
-| GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, call_mode, callable, unresponsive}]` |
+| GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, call_mode, callable}]` |
 | POST /calls | student, kiosk | `{teacher_id, category, auth?}`. auth는 kiosk만: `{method:"qr", payload}` 또는 `{method:"manual", student_id}`. student는 토큰에서 결정 |
 | GET /calls/{id} | 생성 기기, 해당 교사 | 상태 |
 | POST /calls/{id}/cancel | 생성 기기 | 복도 단말기는 본문 `{student_id}`를 다시 받아 호출한 학번과 같아야 취소된다(`student_mismatch` 403, 시도는 분당 `RL_KIOSK_CALL_PER_MIN`) |
@@ -566,7 +566,7 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 - 같은 학생의 동시 생성 2건 중 하나만 성공
 - PC 접속 없음 → 휴대폰·교무실 화면 즉시, 전부 없음, PC에서 응답하면 교무실 화면에 안 감
 - 단계 도중 서버 재시작 후 중복 발송 없음
-- 만료 직전 응답, 만료 2회 후 unresponsive
+- 만료 직전 응답, 만료가 반복돼도 호출 가능 상태 유지
 - 남의 호출 조회·응답·취소는 403 또는 404
 
 인증·예약
