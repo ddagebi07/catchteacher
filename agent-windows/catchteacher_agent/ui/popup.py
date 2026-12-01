@@ -204,6 +204,7 @@ class Popup(QWidget):
             trow.addWidget(button("시험 호출 만들기", None, self.backend.create_test_call), 1)
             trow.addWidget(button("연결 끊김 흉내", None, self.backend.toggle_connection), 1)
             v.addLayout(trow)
+            v.addWidget(button("수업 알림 시험", None, self.backend.create_test_class_notice))
         v.addStretch(1)
         bottom = QHBoxLayout()
         bottom.addWidget(label(f"{APP_NAME} {VERSION}", muted=True), 1)

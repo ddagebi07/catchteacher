@@ -17,6 +17,7 @@ from catchteacher_agent.icon import make_icon
 from catchteacher_agent.sound import ensure_chime
 from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_line
 from catchteacher_agent.ui.alert import AlertWindow
+from catchteacher_agent.ui.notice import ClassNoticeWindow, notice_key
 from catchteacher_agent.ui.popup import Popup
 from catchteacher_agent.ui.style import stylesheet
 from catchteacher_agent.updater import UpdateManager
@@ -55,6 +56,8 @@ class TrayApp:
                                    "auto_update": self.set_auto_update, "update_now": self.update_now})
         self.popup.tab_changed.connect(self._on_tab)
         self.alert = AlertWindow(backend.respond, self.open_popup)
+        self.notice = ClassNoticeWindow()
+        self._notice_seen: set[tuple] = set()
 
         self.tray = QSystemTrayIcon()
         self.tray.activated.connect(self._on_activated)
@@ -70,6 +73,7 @@ class TrayApp:
         backend.changed.connect(self.render)
         backend.alert.connect(self.on_alert)
         backend.closed.connect(self.on_closed)
+        backend.class_notice.connect(self.on_class_notice)
         backend.busy.connect(self._busy)
         if hasattr(backend, "error"):
             backend.error.connect(self.on_error)
@@ -192,13 +196,28 @@ class TrayApp:
         self.sound_repeat.start(REPEAT_SOUND_MS)
 
     def _place_alert(self) -> None:
+        self._place_corner(self.alert)
+
+    def _place_corner(self, w: QWidget, above: int = 0) -> None:
         screen = QGuiApplication.primaryScreen()
         geo = self.tray.geometry()
         if geo.isValid() and not geo.isEmpty():
             screen = QGuiApplication.screenAt(geo.center()) or screen
         a = screen.availableGeometry()
-        self.alert.adjustSize()
-        self.alert.move(a.right() - self.alert.width() - 12, a.bottom() - self.alert.height() - 12)
+        w.adjustSize()
+        w.move(a.right() - w.width() - 12, a.bottom() - w.height() - 12 - above)
+
+    # ── 수업 알림 ────────────────────────────
+    def on_class_notice(self, data: dict) -> None:
+        key = (date.today(), *notice_key(data))
+        if key in self._notice_seen:
+            return
+        self._notice_seen = {k for k in self._notice_seen if k[0] == date.today()} | {key}
+        self.notice.show_notice(data)
+        # 호출 알림 창과 겹치지 않게 그 위에 쌓는다.
+        self._place_corner(self.notice, above=self.alert.height() + 8 if self.alert.isVisible() else 0)
+        self.notice.show()
+        self._play()
 
     def on_closed(self, call_id: str) -> None:
         if self.alert.call and self.alert.call.id == call_id:
@@ -286,6 +305,7 @@ class TrayApp:
     def _leave(self, code: int) -> None:
         self.popup.hide()
         self.alert.hide()
+        self.notice.hide()
         self.ticker.stop()
         self.sound_repeat.stop()
         self.app.removeNativeEventFilter(self.signal_filter)
