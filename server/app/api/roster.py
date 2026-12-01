@@ -3,6 +3,7 @@
 - 지우지 않고 active로 끈다(지난 호출 기록이 교사를 가리키므로).
 - 활성 선생님 이름은 서로 달라야 한다(가져오기·등록 코드가 이름으로 찾음, PLAN 10).
 - 선생님에게 관리자 권한(is_admin)을 줄 수 있다. 그 선생님의 웹·앱 기기로 관리 화면을 쓴다(2026-12-01).
+- 선생님마다 '시간표 이름'(시간표 파일에 짧게 적힌 이름, 예: 명단 '티파니 존스' ↔ 파일 '티파니')을 둘 수 있다(2026-12-01).
 - 선생님을 끄거나 다른 교무실로 옮기면 자리 배치에서 빼고, 기다리는 호출은 UNAVAILABLE로 끝낸다.
 """
 
@@ -39,6 +40,7 @@ class TeacherRow(BaseModel):
     office_id: int
     active: bool
     is_admin: bool
+    timetable_name: str | None = None
 
 
 class RosterOut(BaseModel):
@@ -65,6 +67,7 @@ class TeacherPatch(Strict):
     office_id: int | None = None
     active: bool | None = None
     is_admin: bool | None = None
+    timetable_name: str | None = Field(default=None, max_length=50, description="빈 글이면 지운다")
 
 
 def _clean(name: str) -> str:
@@ -84,7 +87,8 @@ def roster(db: Session) -> RosterOut:
     teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
     return RosterOut(
         offices=[OfficeRow(id=o.id, name=o.name, active=o.active, teacher_count=counts.get(o.id, 0)) for o in offices],
-        teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active, is_admin=t.is_admin) for t in teachers],
+        teachers=[TeacherRow(id=t.id, name=t.name, office_id=t.office_id, active=t.active, is_admin=t.is_admin,
+                            timetable_name=t.timetable_name) for t in teachers],
     )
 
 
@@ -113,6 +117,19 @@ def _unique_teacher_name(db: Session, name: str, except_id: int | None = None) -
         q = q.where(Teacher.id != except_id)
     if db.scalar(q) is not None:
         raise ApiError(409, "duplicate_name", f"'{name}' 선생님이 이미 있습니다. 동명이인이면 이름 뒤에 구분을 붙이세요.")
+
+
+def set_timetable_name(db: Session, t: Teacher, alias: str | None) -> None:
+    """시간표 이름을 정한다. 다른 선생님의 이름이나 시간표 이름과 겹치면 안 된다. 명단 이름과 같으면 둘 필요가 없어 지운다."""
+    a = " ".join((alias or "").split()) or None
+    if a == t.name:
+        a = None
+    if a is not None:
+        other = db.scalar(select(Teacher).where(
+            Teacher.id != t.id, (Teacher.timetable_name == a) | ((Teacher.name == a) & Teacher.active.is_(True))))
+        if other is not None:
+            raise ApiError(409, "duplicate_name", f"'{a}'은(는) 이미 {other.name} 선생님의 이름이나 시간표 이름입니다.")
+    t.timetable_name = a
 
 
 def _remove_from_layout(db: Session, teacher: Teacher, office_id: int) -> None:
@@ -199,11 +216,13 @@ def patch_teacher(
         t.active = body.active
     if body.is_admin is not None:
         t.is_admin = body.is_admin
+    if body.timetable_name is not None:
+        set_timetable_name(db, t, body.timetable_name)
     db.flush()
     if (not t.active) or t.office_id != old_office:
         _remove_from_layout(db, t, old_office)
         presence_service._close_pending_as_unavailable(db, t)
-    audit.record(db, "teacher.changed", f"teacher:{t.id}", body.model_dump(exclude_none=True, exclude={"name"}),
+    audit.record(db, "teacher.changed", f"teacher:{t.id}", body.model_dump(exclude_none=True, exclude={"name", "timetable_name"}),
                  auth.device.id)
     _changed(db)
     return roster(db)

@@ -78,6 +78,8 @@ flowchart LR
 | `POST /api/admin/teachers`, `PATCH /api/admin/teachers/{id}` | admin | ✅ 추가, 이름·교무실·켜기/끄기·관리자 권한(`is_admin`). `roster.changed` 이벤트 |
 | `GET /api/admin/csv/{periods\|timetable\|calendar}` | admin | ✅ 지금 내용을 CSV로(UTF-8 BOM, `no-store`) |
 | `POST /api/admin/csv/{kind}` | admin | ✅ `{content, dry_run}` → 추가·변경·삭제 목록. 오류면 400 `invalid_csv`와 `details`(행별 오류). 반영하면 재실 다시 계산 |
+| `POST /api/admin/csv/timetable/hwpx` | admin | ✅ `{data(base64), homeroom_for_blank}` → 학급별 시간표 hwpx를 교사별 시간표 CSV로(`csv`, `unknown` 명단에 없는 이름과 비슷한 명단 선생님, 학급·교사·수업 수). 반영하지 않음 |
+| `POST /api/admin/csv/timetable/names` | admin | ✅ `{add:[{name, office_id}], link:[{name, teacher_id}]}` → 명단에 추가하거나 시간표 이름으로 연결. 하나라도 안 되면 아무것도 바꾸지 않음 |
 | `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트. 교사 책상은 `rot`만 보내면 서버가 고정 크기로 정함(응답의 `desk`) |
 | `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |
 | `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |

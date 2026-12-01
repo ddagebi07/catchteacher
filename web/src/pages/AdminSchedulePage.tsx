@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { ApiError, post } from "../api/client";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, get, post } from "../api/client";
 import { AdminNav } from "../components/AdminNav";
 import "./admin.css";
 
@@ -7,18 +7,23 @@ import "./admin.css";
 // 올리면 먼저 바뀌는 내용을 보여 주고, "반영"을 눌러야 저장한다. 반영하면 선생님 재실이 바로 다시 계산된다.
 type Kind = "timetable" | "periods" | "calendar";
 interface Result { applied: boolean; added: string[]; changed: string[]; removed: string[]; notes: string[] }
+interface UnknownName { name: string; suggestions: { id: number; name: string }[] }
+interface RosterLite { offices: { id: number; name: string; active: boolean }[]; teachers: { id: number; name: string; active: boolean; timetable_name?: string | null }[] }
+interface HwpxResult { csv: string; unknown: UnknownName[]; classes: string[]; teachers: number; lessons: number; blank_cells: number; warnings: string[] }
 
 const KINDS: { kind: Kind; title: string; file: string; desc: string; example: string; tips: string[] }[] = [
   {
     kind: "timetable",
     title: "선생님 시간표",
     file: "시간표.csv",
-    desc: "선생님 한 줄에 요일 칸이 있는 표입니다. 칸에는 그 요일에 수업하는 교시 번호를 적습니다.",
-    example: "선생님,월,화,수,목,금\n홍길동,1 3,2,,5 6,\n김철수,,4,1 2,,3",
+    desc: "선생님 한 줄에 요일 칸이 있는 표입니다. 칸에는 그 요일에 수업하는 교시 번호를 적고, 괄호 안에 수업하는 곳을 적을 수 있습니다.",
+    example: "선생님,월,화,수,목,금\n홍길동,1(1-1) 3(2-5),2(1-3),,5 6,\n김철수,,4,1 2,,3(과학실)",
     tips: [
       "번호는 띄어쓰기나 쉼표로 나눕니다(1 3 또는 1,3). 수업이 없으면 비워 둡니다.",
+      "괄호 안의 곳(1-1 등)은 수업 중일 때 화면에 '1-1 수업 중'으로 보입니다. 적지 않아도 됩니다.",
       "내려받으면 명단의 모든 선생님이 들어 있어 그대로 채우면 됩니다.",
       "파일에 없는 선생님·칸의 수업은 지워집니다. 선생님은 명단 화면에 먼저 있어야 합니다.",
+      "학교의 학급별 시간표 한글 파일(.hwpx)을 그대로 올려도 됩니다. 선생님별로 바꿔서 미리 보여 줍니다.",
     ],
   },
   {
@@ -45,6 +50,22 @@ const KINDS: { kind: Kind; title: string; file: string; desc: string; example: s
     ],
   },
 ];
+
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function saveText(text: string, name: string) {
+  const url = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /** 엑셀에서 저장한 CSV는 UTF-8이 아니라 CP949(EUC-KR)인 경우가 많아서 둘 다 받는다. */
 async function readText(file: File): Promise<string> {
@@ -80,11 +101,17 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
   const [msg, setMsg] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // 학급별 시간표 hwpx(시간표 카드만): 원본은 다시 변환할 때만 쓰고 서버에 저장하지 않는다
+  const hwpxData = useRef<string | null>(null);
+  const [hwpxInfo, setHwpxInfo] = useState<HwpxResult | null>(null);
+  const [homeroom, setHomeroom] = useState(true);
 
   const reset = () => {
     setContent(null);
     setPreview(null);
     setFileName("");
+    hwpxData.current = null;
+    setHwpxInfo(null);
     if (input.current) input.current.value = "";
   };
 
@@ -108,8 +135,35 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
     }
   };
 
+  const convertHwpx = async (data: string, useHomeroom: boolean) => {
+    setBusy(true);
+    setErrors([]);
+    setMsg(null);
+    setPreview(null);
+    try {
+      const r = await post<HwpxResult>("/admin/csv/timetable/hwpx", { data, homeroom_for_blank: useHomeroom });
+      setHwpxInfo(r);
+      setContent(r.csv);
+      setBusy(false);
+      await send(r.csv, true);
+    } catch (e) {
+      setHwpxInfo(null);
+      setMsg({ tone: "danger", text: e instanceof ApiError ? e.message : "처리하지 못했습니다." });
+      setErrors(e instanceof ApiError ? e.details ?? [] : []);
+      setBusy(false);
+    }
+  };
+
   const pick = async (f: File | undefined) => {
     if (!f) return;
+    if (kind === "timetable" && /\.hwpx$/i.test(f.name)) {
+      setFileName(f.name);
+      hwpxData.current = toBase64(await f.arrayBuffer());
+      await convertHwpx(hwpxData.current, homeroom);
+      return;
+    }
+    hwpxData.current = null;
+    setHwpxInfo(null);
     const text = await readText(f);
     setFileName(f.name);
     setContent(text);
@@ -142,10 +196,43 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
       <div className="row">
         <button className="btn" onClick={download}>⬇ 지금 내용 내려받기</button>
         <label className="btn csv-pick">
-          ⬆ CSV 올리기
-          <input ref={input} type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+          ⬆ {kind === "timetable" ? "CSV·한글 파일 올리기" : "CSV 올리기"}
+          <input ref={input} type="file" accept={kind === "timetable" ? ".csv,text/csv,.hwpx" : ".csv,text/csv"} disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
         </label>
       </div>
+      {kind === "timetable" && (
+        <label className="row csv-option">
+          <input
+            type="checkbox"
+            checked={homeroom}
+            disabled={busy}
+            onChange={(e) => {
+              setHomeroom(e.target.checked);
+              if (hwpxData.current) convertHwpx(hwpxData.current, e.target.checked);
+            }}
+          />
+          한글 파일에서 선생님이 없는 칸(창체 등)은 그 학급 담임 선생님 수업으로 보기
+        </label>
+      )}
+      {hwpxInfo && (
+        <div className="banner success" role="status">
+          학급 {hwpxInfo.classes.length}개에서 선생님 {hwpxInfo.teachers}명, 수업 {hwpxInfo.lessons}칸을 읽었어요
+          {hwpxInfo.blank_cells > 0 && ` (선생님이 없는 칸 ${hwpxInfo.blank_cells}개${homeroom ? "는 담임 수업으로" : "는 수업 없음으로"})`}.{" "}
+          <button className="btn" onClick={() => saveText(hwpxInfo.csv, "시간표(한글 파일에서).csv")}>바꾼 CSV 내려받기</button>
+        </div>
+      )}
+      {hwpxInfo?.warnings.map((w, i) => <div key={i} className="banner warning">{w}</div>)}
+      {hwpxInfo && hwpxInfo.unknown.length > 0 && (
+        <NameMatcher
+          unknown={hwpxInfo.unknown}
+          busy={busy}
+          onDone={async (text) => {
+            setMsg({ tone: "success", text });
+            if (hwpxData.current) await convertHwpx(hwpxData.current, homeroom);
+          }}
+          onError={(text) => setMsg({ tone: "danger", text })}
+        />
+      )}
       {msg && <div className={`banner ${msg.tone}`} role="status">{msg.text}</div>}
       {errors.length > 0 && (
         <ul className="csv-errors">{errors.map((x, i) => <li key={i}>{x}</li>)}</ul>
@@ -170,6 +257,92 @@ function CsvCard({ kind, title, file, desc, example, tips }: { kind: Kind; title
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * 한글 파일에는 있는데 명단에 없는 선생님(사용자 지시 2026-12-01).
+ * 이름마다 '새로 추가', '명단의 선생님과 같은 사람(파일에 짧게 적힌 이름 등)', '건너뛰기' 중에서 고른다.
+ */
+function NameMatcher({ unknown, busy, onDone, onError }: {
+  unknown: UnknownName[];
+  busy: boolean;
+  onDone: (msg: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [roster, setRoster] = useState<RosterLite | null>(null);
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const [office, setOffice] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    get<RosterLite>("/admin/roster").then((r) => {
+      setRoster(r);
+      setOffice(r.offices.find((o) => o.active)?.id ?? null);
+    }).catch(() => onError("명단을 불러오지 못했습니다."));
+  }, []);
+  // 처음 선택: 같은 사람 같은 선생님이 있으면 연결, 없으면 새로 추가
+  const pickOf = (u: UnknownName) => choice[u.name] ?? (u.suggestions[0] ? `link:${u.suggestions[0].id}` : "add");
+  const others = (roster?.teachers ?? []).filter((t) => t.active && !t.timetable_name);
+  const offices = (roster?.offices ?? []).filter((o) => o.active);
+  const adds = unknown.filter((u) => pickOf(u) === "add");
+
+  const apply = async () => {
+    const body = {
+      add: adds.map((u) => ({ name: u.name, office_id: office })),
+      link: unknown.filter((u) => pickOf(u).startsWith("link:")).map((u) => ({ name: u.name, teacher_id: Number(pickOf(u).slice(5)) })),
+    };
+    setSaving(true);
+    try {
+      const r = await post<{ added: number; linked: number }>("/admin/csv/timetable/names", body);
+      onDone(`명단에 ${r.added}명을 추가하고 ${r.linked}명을 연결했어요. 다시 미리 봅니다.`);
+    } catch (e) {
+      onError(e instanceof ApiError ? e.message : "명단에 반영하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="stack name-matcher">
+      <b>명단에 없는 선생님 {unknown.length}명</b>
+      <p className="muted">파일의 이름이 명단과 다르면(예: 파일 '티파니', 명단 '티파니 존스') 같은 사람을 고르세요. 다음부터는 저절로 맞춰집니다.</p>
+      <table>
+        <thead><tr><th>파일의 이름</th><th>명단에서</th></tr></thead>
+        <tbody>
+          {unknown.map((u) => (
+            <tr key={u.name}>
+              <td>{u.name}</td>
+              <td>
+                <select className="input" value={pickOf(u)} aria-label={`${u.name} 처리`}
+                  onChange={(e) => setChoice({ ...choice, [u.name]: e.target.value })}>
+                  <option value="add">새 선생님으로 추가</option>
+                  {u.suggestions.map((s) => <option key={s.id} value={`link:${s.id}`}>같은 사람: {s.name}</option>)}
+                  <optgroup label="명단의 다른 선생님과 같은 사람">
+                    {others.filter((t) => !u.suggestions.some((s) => s.id === t.id)).map((t) => (
+                      <option key={t.id} value={`link:${t.id}`}>{t.name}</option>
+                    ))}
+                  </optgroup>
+                  <option value="skip">건너뛰기</option>
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {adds.length > 0 && (
+        <label className="row">
+          새로 추가할 {adds.length}명의 교무실
+          <select className="input" value={office ?? ""} onChange={(e) => setOffice(Number(e.target.value))}>
+            {offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="row">
+        <button className="btn primary" disabled={busy || saving || !roster || (adds.length > 0 && office == null)} onClick={apply}>
+          명단에 반영하고 다시 미리 보기
+        </button>
+      </div>
+    </div>
   );
 }
 

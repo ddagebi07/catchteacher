@@ -66,6 +66,7 @@ class Office(Base):
 
 class Teacher(Base):
     __tablename__ = "teachers"
+    __table_args__ = (Index("uq_teachers_timetable_name", "timetable_name", unique=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
     office_id: Mapped[int] = mapped_column(ForeignKey("offices.id"))
     name: Mapped[str] = mapped_column(String(50))
@@ -75,6 +76,8 @@ class Teacher(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # 관리자 권한(사용자 지시 2026-12-01): 이 선생님의 웹·앱 기기로 /admin 화면을 쓸 수 있다.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 시간표 파일에 적힌 이름이 명단 이름과 다를 때(예: 파일 '티파니', 명단 '티파니 존스'). 사용자 지시 2026-12-01.
+    timetable_name: Mapped[str | None] = mapped_column(String(50), default=None)
 
 
 class Student(Base):
@@ -191,6 +194,8 @@ class TimetableEntry(Base):
     teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
     weekday: Mapped[int] = mapped_column(Integer)
     period_no: Mapped[int] = mapped_column(Integer)
+    # 수업하는 곳(학급 '1-1' 등). 수업 중일 때 화면에 '1-1 수업 중'으로 보인다(사용자 지시 2026-12-01).
+    place: Mapped[str | None] = mapped_column(String(50), default=None)
 
 
 class CalendarDay(Base):

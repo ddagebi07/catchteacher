@@ -28,6 +28,8 @@ export interface TeacherStatus {
   /** 교사가 쓴 상태 메시지(예: 회의 중, 13시 복귀). 없으면 빈 문자열 */
   note?: string;
   note_until?: string | null;
+  /** 수업 중일 때 수업하는 곳(시간표, 예: 1-1). 없으면 null */
+  class_place?: string | null;
 }
 
 /** GET/PUT /teacher/presence */

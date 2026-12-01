@@ -139,7 +139,7 @@ def test_new_timetable_errors(seeded, tmp_path):
     with pytest.raises(ImportError_) as e:
         run_import(seeded, "timetable", write(tmp_path, "t.csv", bad), dry_run=True)
     msg = "\n".join(e.value.errors)
-    assert "교시 번호만" in msg and "두 번" in msg
+    assert "교시 번호를 적습니다" in msg and "두 번" in msg
     with pytest.raises(ImportError_) as e:
         run_import(seeded, "timetable", write(tmp_path, "t.csv", "선생님,월\n없는사람,1\n예시교사1,9\n"), dry_run=True)
     msg = "\n".join(e.value.errors)
