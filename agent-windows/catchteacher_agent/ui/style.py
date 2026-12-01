@@ -35,7 +35,6 @@ QPushButton {{ background: {c['surface-raised']}; border: 1px solid {c['border']
 QPushButton:hover {{ border-color: {c['border-strong']}; }}
 QPushButton:disabled {{ color: {c['text-secondary']}; }}
 QPushButton[mode="present"]:checked {{ background: {c['primary']}; border-color: {c['primary']}; color: {c['on-primary']}; }}
-QPushButton[mode="dnd"]:checked {{ background: {c['danger']}; border-color: {c['danger']}; color: {c['on-primary']}; }}
 QPushButton[mode="away"]:checked {{ background: {c['text-secondary']}; border-color: {c['text-secondary']}; color: {c['on-primary']}; }}
 QPushButton[kind="primary"] {{ background: {c['primary']}; border-color: {c['primary']}; color: {c['on-primary']}; }}
 QPushButton[kind="danger"] {{ color: {c['danger']}; }}

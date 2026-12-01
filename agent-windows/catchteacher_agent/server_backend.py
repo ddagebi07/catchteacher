@@ -32,19 +32,11 @@ log = logging.getLogger("catchteacher")
 def mode_requests(mode: str, st: ViewState) -> list[tuple[str, str]]:
     """팝업 버튼 → 보낼 요청 목록 [(종류, 값)]. 판정은 서버가 하고 여기서는 요청만 고른다."""
     if mode == "present":
-        reqs = [("presence", "PRESENT")]
-        if st.call_mode == "DND":
-            reqs.append(("call_mode", "FREE"))
-        return reqs
-    if mode == "dnd":
-        reqs = [("call_mode", "DND")]
-        if st.status == "AWAY":
-            reqs.insert(0, ("presence", "PRESENT"))
-        return reqs
+        return [("presence", "PRESENT")]
     if mode == "away":
         return [("presence", "AWAY")]
     if mode == "auto":
-        return [("presence", "AUTO"), ("call_mode", "SCHEDULE")]
+        return [("presence", "AUTO")]
     raise ValueError(mode)
 
 
@@ -156,7 +148,7 @@ class ServerBackend(QObject):
         def work():  # noqa: ANN202
             out = None
             for kind, value in reqs:
-                out = self.api.put_presence(value) if kind == "presence" else self.api.put_call_mode(value)
+                out = self.api.put_presence(value)
             return lambda st: apply_teacher(st, out)
 
         self._submit(work)

@@ -1,6 +1,6 @@
 """화면 상태. 서버(또는 T0 시험 모드)가 준 값을 아이콘·팝업이 쓸 모양으로 바꾸는 순수 함수만 둔다.
 
-판정은 서버가 한다(CLAUDE.md). 여기서는 서버의 status·call_mode·callable을 색으로 옮길 뿐이다.
+판정은 서버가 한다(CLAUDE.md). 여기서는 서버의 status·callable을 색으로 옮길 뿐이다.
 Linux에서도 테스트한다.
 """
 
@@ -11,7 +11,6 @@ from datetime import datetime
 from typing import Literal
 
 Status = Literal["PRESENT", "IN_CLASS", "AWAY"]
-CallMode = Literal["FREE", "DND"]
 IconColor = Literal["blue", "red", "gray"]
 
 # 학생이 기다리다 끝난 호출 중 선생님이 응답하지 못한 것. DECLINED(어려움)는 응답이므로 넣지 않는다.
@@ -59,7 +58,6 @@ class WaitItem:
 class ViewState:
     connected: bool
     status: Status = "AWAY"
-    call_mode: CallMode = "FREE"
     callable: bool = False
     note: str = ""
     class_place: str = ""  # 수업 중일 때 수업하는 곳(예: 1-1). 서버가 시간표로 정한다
@@ -95,7 +93,7 @@ def status_label(st: ViewState) -> str:
 
 
 def icon_color(st: ViewState) -> IconColor:
-    """청: 재실·호출 가능 / 적: 재실이지만 호출 불가(방해 금지, 수업 중) / 회: 부재."""
+    """청: 재실·호출 가능 / 적: 호출 불가(수업 중) / 회: 부재."""
     if st.status == "AWAY":
         return "gray"
     if st.status == "PRESENT" and st.callable:
@@ -124,8 +122,6 @@ def status_line(st: ViewState) -> str:
         head = "부재"
     elif st.status == "IN_CLASS":
         head = f"{status_label(st)} · 호출 불가"
-    elif st.call_mode == "DND":
-        head = "재실 · 방해 금지"
     elif st.callable:
         head = "재실 · 호출 가능"
     else:
@@ -173,7 +169,6 @@ def apply_teacher(st: ViewState, d: dict) -> ViewState:
     return replace(
         st,
         status=d["status"],
-        call_mode=d["call_mode"],
         callable=bool(d["callable"]),
         note=d.get("note") or "",
         class_place=(d.get("class_place") or "") if d["status"] == "IN_CLASS" else "",
