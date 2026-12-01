@@ -7,7 +7,8 @@
 (사용자 지시 2026-12-01: 시간표에 맞춰 자동 전환). 수동 전환은 다음 교시 경계에서 끝나고 자동으로 돌아간다.
 스케줄러가 10초마다 refresh_all()로 다시 계산하고, 바뀐 교사만 알린다.
 
-호출 가능(call_mode)은 아직 즉시 전환 값만 쓴다(주간 설정은 이후 단계).
+방해 금지(호출불가) 상태는 없앴다(사용자 지시 2026-12-01). 재실이면 호출할 수 있다.
+presence.call_mode·call_mode_source 열은 표를 다시 만들지 않으려고 남기고, 항상 FREE/default를 쓴다.
 """
 
 from __future__ import annotations
@@ -30,17 +31,15 @@ from app.services import schedule
 class State:
     status: str
     source: str
-    call_mode: str
-    call_mode_source: str
     note: str = ""
     note_until: datetime | None = None
 
     def callable_for(self, teacher: Teacher) -> bool:
-        # PLAN 3.1: status == PRESENT and call_mode == FREE
-        return self.status == "PRESENT" and self.call_mode == "FREE"
+        # PLAN 3.1: status == PRESENT
+        return self.status == "PRESENT"
 
 
-DEFAULT = State(status="AWAY", source="hours", call_mode="FREE", call_mode_source="default")
+DEFAULT = State(status="AWAY", source="hours")
 
 
 def evaluate(
@@ -87,18 +86,17 @@ def get(db: Session, teacher_id: int) -> State:
     p = db.get(Presence, teacher_id)
     if p is None:
         return DEFAULT
-    return State(p.status, p.source, p.call_mode, p.call_mode_source, p.note or "", p.note_until)
+    return State(p.status, p.source, p.note or "", p.note_until)
 
 
 def public(teacher: Teacher, st: State, place: str | None = None) -> dict:
-    """학생·복도에 보여 주는 형태. 호출불가 이유는 공개하지 않는다(PLAN 3.1.1).
+    """학생·복도에 보여 주는 형태. 
     place: 지금 수업하는 곳(시간표). 수업 중일 때만 내보낸다('1-1 수업 중', 사용자 지시 2026-12-01)."""
     return {
         "id": teacher.id,
         "name": teacher.name,
         "office_id": teacher.office_id,
         "status": st.status,
-        "call_mode": st.call_mode,
         "callable": st.callable_for(teacher),
         "note": st.note,
         "note_until": st.note_until.isoformat() if st.note_until else None,
@@ -119,13 +117,14 @@ def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True) -> N
     now = clock.now()
     p = db.get(Presence, teacher.id)
     if p is None:
-        p = Presence(teacher_id=teacher.id, changed_at=now, **st.__dict__)
+        p = Presence(teacher_id=teacher.id, changed_at=now, call_mode="FREE", call_mode_source="default", **st.__dict__)
         db.add(p)
         changed = True
     else:
-        changed = (p.status, p.source, p.call_mode) != (st.status, st.source, st.call_mode)
+        changed = (p.status, p.source) != (st.status, st.source)
         note_changed = (p.note, p.note_until) != (st.note, st.note_until)
-        p.status, p.source, p.call_mode, p.call_mode_source = st.status, st.source, st.call_mode, st.call_mode_source
+        p.status, p.source = st.status, st.source
+        p.call_mode, p.call_mode_source = "FREE", "default"
         p.note, p.note_until = st.note, st.note_until
         if changed:
             p.changed_at = now
@@ -165,7 +164,7 @@ def set_status(db: Session, teacher: Teacher, status: str, settings: Settings, d
     db.flush()
     cur = get(db, teacher.id)
     new_status, source = _evaluate_one(db, teacher, settings)
-    st = State(new_status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until)
+    st = State(new_status, source, cur.note, cur.note_until)
     _save(db, teacher, st)
     return st
 
@@ -196,7 +195,7 @@ def refresh_all(db: Session, settings: Settings) -> int:
             _remember_place(t.id, places.get(t.id) if status == "IN_CLASS" else None)
             continue
         _remember_place(t.id, places.get(t.id) if status == "IN_CLASS" else None)
-        _save(db, t, State(status, source, cur.call_mode, cur.call_mode_source, cur.note, cur.note_until),
+        _save(db, t, State(status, source, cur.note, cur.note_until),
               manual=False)
         n += 1
     return n
@@ -209,24 +208,11 @@ def _remember_place(teacher_id: int, place: str | None) -> None:
         _last_places.pop(teacher_id, None)
 
 
-def set_call_mode(db: Session, teacher: Teacher, mode: str) -> State:
-    """mode: FREE | DND | SCHEDULE(주간 설정이 아직 없으므로 FREE와 같다)."""
-    cur = get(db, teacher.id)
-    if mode == "SCHEDULE":
-        st = State(cur.status, cur.source, "FREE", "default", cur.note, cur.note_until)
-    else:
-        st = State(cur.status, cur.source, mode, "instant", cur.note, cur.note_until)
-    _save(db, teacher, st)
-    if st.call_mode == "DND" and cur.call_mode != "DND":
-        _close_pending_as_unavailable(db, teacher)
-    return st
-
-
 def set_note(db: Session, teacher: Teacher, text: str, until: datetime | None) -> State:
     """상태 메시지. 빈 문자열이면 지운다. until이 지나면 스케줄러가 지운다(expire_notes)."""
     cur = get(db, teacher.id)
     text = " ".join(text.split())
-    st = State(cur.status, cur.source, cur.call_mode, cur.call_mode_source, text, until if text else None)
+    st = State(cur.status, cur.source, text, until if text else None)
     _save(db, teacher, st)
     return st
 
@@ -245,7 +231,7 @@ def expire_notes(db: Session) -> int:
 
 
 def _close_pending_as_unavailable(db: Session, teacher: Teacher) -> None:
-    """방해 금지가 되는 순간 대기 호출은 UNAVAILABLE(무응답 횟수에 넣지 않음, PLAN 3.1.1)."""
+    """선생님을 끄거나 다른 교무실로 옮길 때 대기 호출을 UNAVAILABLE로 끝낸다(무응답 횟수에 넣지 않음)."""
     from app.services.calls import notify_closed
 
     now = clock.now()

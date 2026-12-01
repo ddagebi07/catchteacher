@@ -46,7 +46,6 @@ button { font: inherit; cursor: pointer; }
 }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text-strong); }
 .seg button.on-success[aria-pressed="true"] { background: var(--success-bg); color: var(--success-fg); }
-.seg button.on-danger[aria-pressed="true"] { background: var(--danger-tint); color: var(--danger); }
 
 .input {
   min-height: var(--touch-min); border-radius: var(--radius-input); border: 1px solid var(--border-strong);

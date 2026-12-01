@@ -28,9 +28,8 @@ def test_presence_toggle_and_listing(world, bare_client):
     lst = bare_client.get(f"/api/offices/{w['office'].id}/teachers", headers=w["kiosk"]).json()
     t1 = next(t for t in lst if t["id"] == w["t1"].id)
     assert t1["status"] == "PRESENT" and t1["callable"]
-    r = bare_client.put("/api/teacher/call-mode", json={"mode": "DND"}, headers=w["teacher1"])
-    assert r.json()["call_mode"] == "DND" and r.json()["callable"] is False
-    assert r.json()["status"] == "PRESENT"  # 방해 금지여도 재실은 유지
+    assert "call_mode" not in t1 and "unresponsive" not in t1  # 방해 금지·응답 어려움은 없다(2026-12-01)
+    assert bare_client.put("/api/teacher/call-mode", json={"mode": "DND"}, headers=w["teacher1"]).status_code in (404, 405)
 
 
 def test_cannot_call_unavailable_teacher(world, bare_client):
@@ -103,17 +102,6 @@ def test_others_cannot_see_or_touch(world, bare_client):
         w["db"], "kiosk", office_id=w["office"].id)[0]
     assert bare_client.post(f"/api/calls/{cid}/cancel", headers=other_kiosk, json=ok).status_code == 404
     assert bare_client.post(f"/api/calls/{cid}/cancel", headers=w["kiosk"], json=ok).json()["status"] == "CANCELLED"
-
-
-def test_dnd_closes_pending_as_unavailable_without_missed_count(world, bare_client):
-    w = world
-    present(bare_client, w["teacher1"])
-    cid = call(bare_client, w).json()["id"]
-    bare_client.put("/api/teacher/call-mode", json={"mode": "DND"}, headers=w["teacher1"])
-    assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["status"] == "UNAVAILABLE"
-    # UNAVAILABLE 뒤에는 재호출 대기가 없다(기본안 B5)
-    bare_client.put("/api/teacher/call-mode", json={"mode": "FREE"}, headers=w["teacher1"])
-    assert call(bare_client, w).status_code == 201
 
 
 def test_expiry_twice_keeps_teacher_callable(world, bare_client):

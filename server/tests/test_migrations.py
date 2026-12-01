@@ -83,3 +83,27 @@ def test_old_desks_shrink_around_their_center(tmp_path):
     with eng.connect() as c:
         rows = c.execute(text("SELECT x, y, w, h, rot FROM seats ORDER BY id")).all()
     assert rows == [(130, 148, 100, 96, 0), (910, 792, 60, 160, 90), (0, 0, 150, 120, 0)]
+
+
+def test_do_not_disturb_is_reset_to_free(tmp_path):
+    """방해 금지였던 교사는 Free로 돌아오고, 쓰지 않는 호출 설정 행은 지워진다. 두 번 돌려도 같다."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "e5a1c9d3f726")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO offices (id, name, active) VALUES (1, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, office_id, name, auto_approve, unresponsive, missed_streak, active)"
+                       " VALUES (1, 1, '홍길동', 0, 0, 0, 1)"))
+        c.execute(text("INSERT INTO presence (teacher_id, status, source, call_mode, call_mode_source, changed_at)"
+                       " VALUES (1, 'PRESENT', 'manual', 'DND', 'instant', '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO call_overrides (teacher_id, mode, set_at, expires_at, set_by_device_id)"
+                       " VALUES (1, 'DND', '2026-12-01 00:00:00', '2026-12-01 01:00:00', NULL)"))
+    eng.dispose()
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "e5a1c9d3f726")
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.connect() as c:
+        assert c.execute(text("SELECT status, call_mode, call_mode_source FROM presence")).all() == [("PRESENT", "FREE", "default")]
+        assert c.execute(text("SELECT count(*) FROM call_overrides")).scalar() == 0

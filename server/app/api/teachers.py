@@ -18,10 +18,7 @@ from app.services import presence as presence_service
 from app.schemas import (
     AvailabilityRuleIn,
     AvailabilityRuleOut,
-    CallModeIn,
     CallOut,
-    CallRuleCell,
-    CallRuleItem,
     OfficeOut,
     Ok,
     PhoneCodeOut,
@@ -41,8 +38,8 @@ teacher_router = APIRouter(prefix="/teacher", tags=["교사"])
 
 
 def callable_now(p: Presence | None, t: Teacher) -> bool:
-    """PLAN 3.1: status == PRESENT and call_mode == FREE."""
-    return p is not None and p.status == "PRESENT" and p.call_mode == "FREE"
+    """PLAN 3.1: status == PRESENT."""
+    return p is not None and p.status == "PRESENT"
 
 
 @router.get("/offices", response_model=list[OfficeOut], summary="교무실 목록")
@@ -71,7 +68,6 @@ def office_teachers(
             id=t.id,
             name=t.name,
             status=p.status if p else "AWAY",  # type: ignore[arg-type]
-            call_mode=p.call_mode if p else "FREE",  # type: ignore[arg-type]
             callable=callable_now(p, t),
             note=(p.note or "") if p else "",
             note_until=p.note_until if p else None,
@@ -112,8 +108,8 @@ def _presence_out(
 ) -> PresenceOut:
     return PresenceOut(
         presence_expires_at=manual_until,
-        status=st.status, source=st.source, call_mode=st.call_mode,  # type: ignore[arg-type]
-        call_mode_source=st.call_mode_source, callable=st.callable_for(teacher),  # type: ignore[arg-type]
+        status=st.status, source=st.source,  # type: ignore[arg-type]
+        callable=st.callable_for(teacher),
         note=st.note, note_until=st.note_until,
     )
 
@@ -144,12 +140,6 @@ def put_presence(
     return _presence_out(t, st, presence_service.override_until(db, t.id))
 
 
-@teacher_router.put("/call-mode", response_model=PresenceOut, summary="Free/방해 금지 즉시 전환")
-def put_call_mode(body: CallModeIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
-    t = _my_teacher(auth, db)
-    return _presence_out(t, presence_service.set_call_mode(db, t, body.mode))
-
-
 @teacher_router.put("/note", response_model=PresenceOut, summary="상태 메시지(예: 회의 중, 13시 복귀)")
 def put_note(body: NoteIn, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> PresenceOut:
     t = _my_teacher(auth, db)
@@ -161,16 +151,6 @@ def put_note(body: NoteIn, auth: Auth = Depends(TEACHER), db: Session = Depends(
         if not (now < until <= now + timedelta(hours=24)):
             raise ApiError(400, "invalid_until", "지울 시각은 지금부터 24시간 안이어야 합니다.")
     return _presence_out(t, presence_service.set_note(db, t, body.text, until))
-
-
-@teacher_router.get("/call-rules", response_model=list[CallRuleCell], summary="주간 칸별 호출 설정")
-def get_call_rules(_: Auth = Depends(TEACHER)) -> list[CallRuleCell]:
-    raise not_implemented("M2")
-
-
-@teacher_router.put("/call-rules", response_model=list[CallRuleCell], summary="주간 칸별 호출 설정 저장")
-def put_call_rules(_body: list[CallRuleItem], _: Auth = Depends(TEACHER)) -> list[CallRuleCell]:
-    raise not_implemented("M2")
 
 
 @teacher_router.post("/phone-code", response_model=PhoneCodeOut, summary="휴대폰·시간표 화면용 1회용 코드(10분)")

@@ -8,7 +8,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PresenceStatus = Literal["PRESENT", "IN_CLASS", "AWAY"]
-CallMode = Literal["FREE", "DND"]
 CallCategory = Literal["question", "consult", "submit", "etc"]
 CallStatus = Literal[
     "PENDING", "ACCEPTED_NOW", "ACCEPTED_LATER", "DECLINED", "CANCELLED", "EXPIRED", "UNAVAILABLE"
@@ -83,7 +82,6 @@ class TeacherStatusOut(BaseModel):
     id: int
     name: str
     status: PresenceStatus
-    call_mode: CallMode
     callable: bool
     note: str = ""
     note_until: datetime | None = None
@@ -151,17 +149,9 @@ class PresenceIn(Strict):
     status: Literal["AUTO", "PRESENT", "AWAY"]
 
 
-class CallModeIn(Strict):
-    mode: Literal["SCHEDULE", "FREE", "DND"]
-    until: Literal["next_boundary", "end_of_day"] = "next_boundary"
-
-
 class PresenceOut(BaseModel):
     status: PresenceStatus
     source: Literal["manual", "schedule", "agent", "hours", "lunch"]
-    call_mode: CallMode
-    call_mode_source: Literal["instant", "rule", "default"]
-    call_mode_expires_at: datetime | None = None
     presence_expires_at: datetime | None = None
     callable: bool
     note: str = ""
@@ -173,23 +163,6 @@ class NoteIn(Strict):
 
     text: str = Field(default="", max_length=30)
     until: datetime | None = None
-
-
-class CallRuleItem(Strict):
-    period_id: int
-    mode: CallMode
-
-
-class CallRuleCell(BaseModel):
-    period_id: int
-    weekday: int
-    period_no: int
-    kind: Literal["class", "break", "lunch", "after"]
-    label: str
-    start_time: time
-    end_time: time
-    mode: CallMode
-    locked: bool  # 본인 수업 칸은 "수업"으로 잠긴다
 
 
 class PhoneCodeOut(BaseModel):

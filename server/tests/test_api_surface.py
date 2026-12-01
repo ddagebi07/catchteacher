@@ -8,7 +8,6 @@ PLAN_ROUTES = [
     ("GET", "/api/offices/{office_id}/teachers"), ("POST", "/api/calls"), ("GET", "/api/calls/{call_id}"),
     ("POST", "/api/calls/{call_id}/cancel"), ("POST", "/api/calls/{call_id}/respond"),
     ("GET", "/api/teacher/calls"), ("POST", "/api/teacher/signal"), ("PUT", "/api/teacher/presence"),
-    ("PUT", "/api/teacher/call-mode"), ("GET", "/api/teacher/call-rules"), ("PUT", "/api/teacher/call-rules"),
     ("POST", "/api/teacher/phone-code"), ("POST", "/api/push/subscriptions"), ("DELETE", "/api/push/subscriptions"),
     ("POST", "/api/push/fcm"), ("DELETE", "/api/push/fcm"), ("GET", "/api/push/public-key"),
     ("GET", "/api/teachers/{teacher_id}/slots"), ("POST", "/api/appointments"), ("GET", "/api/appointments/mine"),

@@ -82,15 +82,8 @@ export function TeacherPage({ me }: { me: Me }) {
               onClick={() => presenceAct("AWAY")}>부재</button>
           </div>
           {pres && <p className="muted">{presenceHint(pres)}</p>}
-          <h2>호출 받기</h2>
-          <div className="seg" role="group" aria-label="호출 받기 전환">
-            <button className="on-success" aria-pressed={t?.call_mode === "FREE"} disabled={busy}
-              onClick={() => act(() => put("/teacher/call-mode", { mode: "FREE" }))}>Free</button>
-            <button className="on-danger" aria-pressed={t?.call_mode === "DND"} disabled={busy}
-              onClick={() => act(() => put("/teacher/call-mode", { mode: "DND" }))}>방해 금지</button>
-          </div>
           <p className="muted">
-            {t?.callable ? "학생이 지금 호출할 수 있어요." : "학생에게는 호출할 수 없다고 보여요."} 방해 금지로 바꾸면 기다리는 호출은 끝납니다.
+            {t?.callable ? "학생이 지금 호출할 수 있어요." : "재실일 때만 학생이 호출할 수 있어요."}
           </p>
         </section>
 

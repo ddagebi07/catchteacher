@@ -1,7 +1,6 @@
 export type DeviceKind =
   | "teacher_agent" | "teacher_web" | "teacher_app" | "student_web" | "office_monitor" | "kiosk" | "board" | "admin";
 export type PresenceStatus = "PRESENT" | "IN_CLASS" | "AWAY";
-export type CallMode = "FREE" | "DND";
 export type CallCategory = "question" | "consult" | "submit" | "etc";
 export type CallStatus =
   | "PENDING" | "ACCEPTED_NOW" | "ACCEPTED_LATER" | "DECLINED" | "CANCELLED" | "EXPIRED" | "UNAVAILABLE";
@@ -25,7 +24,6 @@ export interface TeacherStatus {
   name: string;
   office_id: number;
   status: PresenceStatus;
-  call_mode: CallMode;
   callable: boolean;
   /** 교사가 쓴 상태 메시지(예: 회의 중, 13시 복귀). 없으면 빈 문자열 */
   note?: string;
@@ -38,7 +36,6 @@ export interface TeacherStatus {
 export interface MyPresence {
   status: PresenceStatus;
   source: "manual" | "schedule" | "agent" | "hours" | "lunch";
-  call_mode: CallMode;
   callable: boolean;
   /** 직접 바꾼 재실이 끝나는 시각(다음 교시 경계). 시간표대로면 null */
   presence_expires_at?: string | null;

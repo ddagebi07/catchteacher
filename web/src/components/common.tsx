@@ -3,14 +3,13 @@ import type { ConnState } from "../api/live";
 import type { TeacherStatus } from "../api/types";
 
 /** 상태는 색과 글자를 함께 쓴다(PLAN 6). */
-export function statusView(t: Pick<TeacherStatus, "status" | "call_mode"> & { class_place?: string | null }): {
+export function statusView(t: Pick<TeacherStatus, "status"> & { class_place?: string | null }): {
   text: string;
   tone: "success" | "primary" | "neutral" | "danger" | "warning";
 } {
   // 시간표에 수업하는 곳이 있으면 '1-1 수업 중'(사용자 지시 2026-12-01)
   if (t.status === "IN_CLASS") return { text: t.class_place ? `${t.class_place} 수업 중` : "수업 중", tone: "primary" };
   if (t.status === "AWAY") return { text: "부재", tone: "neutral" };
-  if (t.call_mode === "DND") return { text: "재실 · 호출불가", tone: "danger" };
   return { text: "재실", tone: "success" };
 }
 
@@ -25,7 +24,7 @@ export function noteText(t: Pick<TeacherStatus, "note" | "note_until">): string 
   return `${t.note} · ${until}까지`;
 }
 
-export function StatusBadge({ t }: { t: Pick<TeacherStatus, "status" | "call_mode"> & { class_place?: string | null } }) {
+export function StatusBadge({ t }: { t: Pick<TeacherStatus, "status"> & { class_place?: string | null } }) {
   const v = statusView(t);
   return <span className={`badge ${v.tone}`}>{v.text}</span>;
 }

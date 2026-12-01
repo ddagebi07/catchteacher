@@ -17,7 +17,7 @@
 | UI | 기존 GCFL Archive 모바일 앱의 디자인을 따른다(6.0) |
 | 학생 화면 | 휴대폰, 태블릿, PC 웹을 모두 지원. 이후 웹뷰 앱으로 감쌀 수 있게 만든다 |
 | 교사 휴대폰 | 전용 앱을 만든다. 웹 화면은 대체 수단으로 유지 |
-| 교사의 호출 설정 | 시간표 칸별 Free / 방해 금지(호출불가) 설정과 즉시 전환 |
+| 교사의 호출 설정 | (폐지, 사용자 지시 2026-12-01) 방해 금지·칸별 호출 설정은 없다. 재실이면 호출할 수 있다 |
 
 ### 0.2 가정 (설정값으로 만들고, 바뀌면 설정만 고친다)
 | 설정 키 | 기본값 | 비고 |
@@ -108,9 +108,9 @@ teacher-call/
 | pairing_codes | code_hash(unique), kind, teacher_id?, office_id?, expires_at, used_at? |
 | agent_signals | teacher_id(PK), locked, suspended, idle_seconds, received_at |
 | presence_overrides | teacher_id(PK), status(`PRESENT`,`AWAY`), set_at, expires_at, set_by_device_id |
-| call_overrides | teacher_id(PK), mode(`FREE`,`DND`), set_at, expires_at, set_by_device_id |
-| call_rules | teacher_id, period_id, mode(`FREE`,`DND`). unique(teacher_id, period_id) |
-| presence | teacher_id(PK), status(`PRESENT`,`IN_CLASS`,`AWAY`), source(`manual`,`schedule`,`agent`,`hours`), call_mode(`FREE`,`DND`), call_mode_source(`instant`,`rule`,`default`), changed_at, note(상태 메시지 30자), note_until?(지나면 서버가 지움) |
+| call_overrides | (쓰지 않음, 폐지) teacher_id(PK), mode, set_at, expires_at, set_by_device_id |
+| call_rules | (쓰지 않음, 폐지) teacher_id, period_id, mode. unique(teacher_id, period_id) |
+| presence | teacher_id(PK), status(`PRESENT`,`IN_CLASS`,`AWAY`), source(`manual`,`schedule`,`agent`,`hours`), call_mode·call_mode_source(쓰지 않음, 항상 `FREE`·`default`), changed_at, note(상태 메시지 30자), note_until?(지나면 서버가 지움) |
 | periods | id, weekday(1-7), period_no, kind(`class`,`break`,`lunch`,`after`), label, start_time, end_time. unique(weekday, period_no) |
 | timetable | teacher_id, weekday, period_no. unique 세 컬럼 |
 | calendar_days | date(PK), type(`holiday`,`use_weekday`), use_weekday? |
@@ -144,7 +144,7 @@ teacher-call/
 | 5 | idle_seconds ≥ 900 | AWAY | agent |
 | 6 | 그 밖 | PRESENT | agent |
 
-상태 값: `PRESENT`(재실), `IN_CLASS`(수업 중), `AWAY`(부재). 호출 가능 여부(Free / 방해 금지)는 재실과 별개의 값이며 3.1.1에서 정한다. 방해 금지를 켜도 재실 자동 판정은 계속된다.
+상태 값: `PRESENT`(재실), `IN_CLASS`(수업 중), `AWAY`(부재). 호출 가능 여부는 재실이면 가능하다(3.1.1: 방해 금지는 폐지).
 
 - 3a·3b는 2026-12-01 사용자 지시("점심시간은 기본 부재, 식사 후 복귀하면 재실")로 넣었다. 점심 기본은 부재이고, 노트북 프로그램이 있으면 점심 시작 뒤 사용 신호로 자동 재실, 없으면 교사가 직접 '재실'을 누른다(수동 전환은 점심이 끝나는 경계까지). 서버는 기존 `idle_seconds`만 쓰므로 PC 프로그램은 바꿀 필요가 없다.
 - 4a는 2026-12-01 사용자 지시("시간표에 맞추어 자동으로 재실/부재")로 넣었다. 트레이 앱이 없는 선생님은 근무 시간의 수업 아닌 칸에서 재실이다. 트레이 앱이 신호를 보내기 시작하면 4~6을 쓴다.
@@ -153,25 +153,15 @@ teacher-call/
 - `calendar_days`의 `use_weekday` 날짜는 주말이어도 근무일이며, 지정한 요일의 시간표를 쓴다.
 - 재실의 `AUTO` 선택은 재실 override 삭제다.
 - 재계산 시점: 신호 수신, override 변경, 10초 주기 스케줄러. 값이 바뀔 때만 `presence`를 갱신하고 이벤트를 보낸다.
-- 호출 가능 조건: `status == PRESENT and call_mode == FREE`.
+- 호출 가능 조건: `status == PRESENT`.
 - "응답 어려움"(연속 2건 만료) 상태는 없앴다(사용자 지시 2026-12-01). `teachers.unresponsive`·`missed_streak` 열은 쓰지 않고 남겨 둔다.
 - 알려진 한계: 근무 시간에 노트북을 들고 회의에 가면 재실로 보인다. 수동 전환으로 해결한다.
 
-#### 3.1.1 호출 가능 설정 (Free / 방해 금지)
-`call_mode(now, call_override, rule, config) -> (mode, source)`. 위에서부터 처음 맞는 규칙을 쓴다.
-
-| 순위 | 조건 | 결과 | source |
-| --- | --- | --- | --- |
-| 1 | 유효한 즉시 전환(`call_overrides`) | 그 값 | instant |
-| 2 | 지금 교시에 대한 교사의 설정(`call_rules`) | 그 값 | rule |
-| 3 | 그 밖 | FREE | default |
-
-- 주간 설정: 교사는 요일×교시 칸(쉬는 시간, 점심, 방과 후 포함)마다 Free 또는 방해 금지를 고른다. 설정하지 않은 칸은 Free다.
-- 본인 수업 칸은 "수업"으로 표시하고 바꾸지 않는다. 수업 중에는 설정과 관계없이 호출할 수 없다. 수업 시간에 호출을 받아야 하면 재실을 직접 켠다.
-- 즉시 전환: 한 번 누르면 지금 유효한 값의 반대로 바뀐다. 기본 만료는 다음 교시 경계이고 "오늘 끝까지"도 고를 수 있다. "시간표대로"는 즉시 전환을 지운다. 만료 뒤에는 주간 설정으로 돌아간다.
-- 즉시 전환은 재계산과 이벤트 발송까지 한 요청에서 처리한다. 누른 기기를 포함한 모든 화면에 2초 안에 반영한다. 서버 응답 전에는 바뀐 것으로 확정해 보여 주지 않으며, 실패하면 알린다.
-- 방해 금지가 되는 순간(즉시 전환 또는 교시 시작) 그 교사의 대기 호출은 `UNAVAILABLE`로 끝낸다. 무응답 횟수에는 넣지 않는다.
-- 학생 화면에는 "재실 · 호출불가"로 보여 준다. 이유는 공개하지 않는다. 예약 신청은 영향을 받지 않는다.
+#### 3.1.1 호출 가능 설정 (폐지)
+방해 금지(호출불가) 상태와 시간표 칸별 호출 설정은 없앴다(사용자 지시 2026-12-01). 호출 가능 조건은 `status == PRESENT` 하나다.
+- 수업 중에는 호출할 수 없다. 수업 시간에 호출을 받아야 하면 재실을 직접 켠다.
+- `PUT /teacher/call-mode`, `/teacher/call-rules`와 응답의 `call_mode`는 없다. `presence.call_mode`·`call_mode_source`, `call_overrides`, `call_rules`는 표를 다시 만들지 않으려고 남기고 쓰지 않는다. 마이그레이션이 방해 금지였던 교사를 FREE로 돌리고 두 표의 행을 지운다.
+- 선생님을 끄거나 다른 교무실로 옮길 때 대기 호출은 `UNAVAILABLE`로 끝낸다. 무응답 횟수에는 넣지 않는다.
 
 ### 3.2 호출 상태 기계 (`services/calls.py`)
 ```
@@ -180,13 +170,13 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
         ─ 어려움  ─> DECLINED
         ─ 학생 취소 ─> CANCELLED
         ─ TTL 경과 ─> EXPIRED
-        ─ 방해 금지 전환 ─> UNAVAILABLE
+        ─ 선생님 끔·교무실 이동 ─> UNAVAILABLE
 ```
 - PENDING 외의 상태는 모두 종료 상태다.
 - 전이는 `UPDATE calls SET ... WHERE id=? AND status='PENDING'`의 변경 행 수로 판정한다. 먼저 도착한 응답만 성공하고 나머지는 409.
 - 생성 검사 순서와 오류 코드: 학생 차단(`student_blocked`) → 교사 호출 가능(`teacher_unavailable`) → 진행 중 호출(`call_in_progress`) → 재호출 대기(`cooldown`, `retry_after` 포함) → 일일 한도(`daily_limit`) → 교사 대기 한도(`teacher_busy`).
 - 재호출 대기는 직전 호출이 끝난 시각부터 센다.
-- 생성 후 재실 상태가 바뀌어도 대기 중인 호출은 유지한다. 방해 금지 전환은 예외다(3.1.1).
+- 생성 후 재실 상태가 바뀌어도 대기 중인 호출은 유지한다. 선생님을 끄거나 다른 교무실로 옮기는 경우는 예외다(3.1.1).
 
 ### 3.3 알림 단계 (`services/escalation.py`)
 2026-12-01 사용자 지시: 교사 PC → 휴대폰 → 교무실 공용 화면. 각 단계에 20초(`ESCALATION_STEP_S`) 동안 응답이 없으면 다음 단계로 간다. 곧, PC 앱에 뜬 호출을 20초 동안 확인하지 않으면 교무실 화면에 **음성(TTS)과 함께** 뜬다("○○ 선생님, 학생이 기다리고 있습니다."). 음성은 화면 단계에서만 나고(`BOARD_TTS_MODE=immediate`, 기본) 그 전에는 읽지 않는다.
@@ -276,7 +266,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | POST /devices/pair | 미인증 | `{code, label, client}` → `{device_kind, token?}` 웹은 쿠키, 앱·장비는 토큰 |
 | GET /me | 모든 기기 | 역할과 연결 대상 |
 | GET /offices | 등록 기기 | 교무실 목록 |
-| GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, call_mode, callable}]` |
+| GET /offices/{id}/teachers | 등록 기기 | `[{id, name, status, callable}]` |
 | POST /calls | student, kiosk | `{teacher_id, category, auth?}`. auth는 kiosk만: `{method:"qr", payload}` 또는 `{method:"manual", student_id}`. student는 토큰에서 결정 |
 | GET /calls/{id} | 생성 기기, 해당 교사 | 상태 |
 | POST /calls/{id}/cancel | 생성 기기 | 복도 단말기는 본문 `{student_id}`를 다시 받아 호출한 학번과 같아야 취소된다(`student_mismatch` 403, 시도는 분당 `RL_KIOSK_CALL_PER_MIN`) |
@@ -285,8 +275,6 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | GET /teacher/calls?status=pending | teacher | |
 | POST /teacher/signal | teacher_agent | `{locked, suspended, idle_seconds}` |
 | PUT /teacher/presence | teacher | `{status: "AUTO"\|"PRESENT"\|"AWAY"}` |
-| PUT /teacher/call-mode | teacher | `{mode: "SCHEDULE"\|"FREE"\|"DND", until: "next_boundary"\|"end_of_day"}` |
-| GET·PUT /teacher/call-rules | teacher | 주간 칸 설정 `[{period_id, mode}]` |
 | POST /teacher/phone-code | teacher_agent | 휴대폰 등록 코드 |
 | POST /push/subscriptions, DELETE /push/subscriptions | teacher_web, student_web | 웹푸시 구독 |
 | POST /push/fcm, DELETE /push/fcm | teacher_app | `{token}` 등록, 해제 |
@@ -342,8 +330,8 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 - 본문 최대 폭 760px. 6.1의 1024px 이상 3단 배치는 가운데 본문에 이 폭을 적용한다.
 - 화면 모드: 시스템, 밝게, 어둡게.
 - 학생 하단 탭: 홈 / 예약 / 더보기. 홈은 위에 "<학번>님, 반가워요!"와 알림 버튼, 진행 중 호출·다가오는 예약 카드, 교무실 4칸 타일, 교사 목록 순서.
-- 교사 하단 탭: 홈(Free/방해 금지 전환, 대기 호출) / 시간표 / 예약 / 더보기.
-- 상태 색: 재실 success, 수업 중 primary, 부재 neutral, 호출불가 danger. 글자를 항상 함께 쓴다.
+- 교사 하단 탭: 홈(대기 호출) / 시간표 / 예약 / 더보기.
+- 상태 색: 재실 success, 수업 중 primary, 부재 neutral, 글자를 항상 함께 쓴다.
 
 ### 6.0.1 화면 목록
 
@@ -354,11 +342,11 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | /calls/:id | 학생 | 대기 시간, 취소, 결과 |
 | /teachers/:id/book | 학생 | 날짜, 시간대, 용건 |
 | /me | 학생 | 내 예약, 알림 구독, 기기 등록 해제 |
-| /teacher | 교사 휴대폰 | 맨 위에 Free/방해 금지 큰 전환 버튼과 만료 시각, 재실 전환, 상태 메시지(예: 회의 중, 13시 복귀. 자동 지울 시각 선택), 대기 호출 응답 |
-| /teacher/schedule | 교사 | 요일×교시 격자. 칸을 눌러 Free/방해 금지 전환, 수업 칸은 잠금, 저장 즉시 반영 |
+| /teacher | 교사 휴대폰 | 맨 위에 재실 전환, 상태 메시지(예: 회의 중, 13시 복귀. 자동 지울 시각 선택), 대기 호출 응답 |
+| /teacher/schedule | 교사 | 요일×교시 시간표(보기). 호출 설정은 없다(2026-12-01 폐지) |
 | /teacher/appointments | 교사 | 승인, 거절, 시간대 관리, 자동 승인 |
 | /teacher/pair | 교사 | 휴대폰 등록, 홈 화면 추가 안내, 알림 허용 버튼 |
-| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 다섯 자리 모두 보임(2026-12-01 사용자 지시). 결과 창은 5초 뒤 저절로 닫히고 아래 막대가 차오름. 호출 뒤 '선생님께 알렸어요' 창은 15초 뒤 저절로 닫히고 '닫기'로도 닫는다. 호출은 그대로 기다리며, 선생님이 응답하면 처음 화면에서 결과 창을 띄운다(2026-12-01 사용자 지시). 배치도는 자리가 있는 곳만 잘라 화면을 최대한 채우고, 화면 비율에 맞춰 가로·세로를 최대 1.6배까지 따로 늘린다(2026-12-01 사용자 지시). 선생님이 호출을 받을 수 없으면(부재·방해금지·수업 중) 안내 창에 '처음으로'와 '미리 줄서기'가 있다. 미리 줄서기는 학번과 전화번호를 받아 그 선생님 기기(교사 웹·앱·노트북 프로그램)에만 보이고, 선생님이 '연락함'을 누르거나 그날 자정이 지나면 지운다(2026-12-01 사용자 지시·결정. 학생 정보는 학번만 저장한다는 원칙의 예외). 맨 위에 '선생님으로 찾기'(기본, 자리 배치도)와 '업무로 찾기' 탭. 업무로 찾기는 관리자가 `/admin/duties`에서 정한 분류별 주요 업무를 보여 주고, 고르면 담당 선생님 화면을 연다. 담당이 여럿이면 고르게 하고, 다른 교무실 선생님이면 'O교무실(위치)의 OOOT께 방문하세요'라고 안내한다(교무실 위치는 명단 화면, 2026-12-01 사용자 지시). 30초 무조작이면 선생님으로 찾기로 돌아간다. 오른쪽 위 '호출내역' 버튼은 이 단말기에서 오늘 한 호출(선생님·시각·용건·상태, 학번은 안 보임)을 열고, 기다리는 호출은 호출할 때 쓴 학번 5자리를 다시 눌러야 취소된다(2026-12-01 사용자 지시). '선생님께 알렸어요' 창의 취소도 같은 방식이다. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
+| /kiosk | 복도 | 현황 → 교사 선택 → 용건 → QR 인식(아래에 "학번으로 입력" 버튼) → 확인 → 결과. 30초 무조작 시 초기화. 학번은 다섯 자리 모두 보임(2026-12-01 사용자 지시). 결과 창은 5초 뒤 저절로 닫히고 아래 막대가 차오름. 호출 뒤 '선생님께 알렸어요' 창은 15초 뒤 저절로 닫히고 '닫기'로도 닫는다. 호출은 그대로 기다리며, 선생님이 응답하면 처음 화면에서 결과 창을 띄운다(2026-12-01 사용자 지시). 배치도는 자리가 있는 곳만 잘라 화면을 최대한 채우고, 화면 비율에 맞춰 가로·세로를 최대 1.6배까지 따로 늘린다(2026-12-01 사용자 지시). 선생님이 호출을 받을 수 없으면(부재·수업 중) 안내 창에 '처음으로'와 '미리 줄서기'가 있다. 미리 줄서기는 학번과 전화번호를 받아 그 선생님 기기(교사 웹·앱·노트북 프로그램)에만 보이고, 선생님이 '연락함'을 누르거나 그날 자정이 지나면 지운다(2026-12-01 사용자 지시·결정. 학생 정보는 학번만 저장한다는 원칙의 예외). 맨 위에 '선생님으로 찾기'(기본, 자리 배치도)와 '업무로 찾기' 탭. 업무로 찾기는 관리자가 `/admin/duties`에서 정한 분류별 주요 업무를 보여 주고, 고르면 담당 선생님 화면을 연다. 담당이 여럿이면 고르게 하고, 다른 교무실 선생님이면 'O교무실(위치)의 OOOT께 방문하세요'라고 안내한다(교무실 위치는 명단 화면, 2026-12-01 사용자 지시). 30초 무조작이면 선생님으로 찾기로 돌아간다. 오른쪽 위 '호출내역' 버튼은 이 단말기에서 오늘 한 호출(선생님·시각·용건·상태, 학번은 안 보임)을 열고, 기다리는 호출은 호출할 때 쓴 학번 5자리를 다시 눌러야 취소된다(2026-12-01 사용자 지시). '선생님께 알렸어요' 창의 취소도 같은 방식이다. 카메라가 없거나 `AUTH_QR_ENABLED=false`면 바로 학번 키패드 |
 | /board | StanbyME | 교사용 호출 표시. 표시 전용, 큰 글씨. 어떤 화면 크기에서도 스크롤 없이 한 화면에 맞춤(배치도는 비율 유지, 글자는 배치도 폭에 비례). 호출이 없으면 자리 배치도. 서버가 `call.announce`를 보내면 "○○ 선생님, 학생이 기다리고 있습니다"를 음성으로 읽음(학번은 읽지 않음, 문구 통일 2026-12-01). 조건은 `BOARD_TTS_MODE`(기본: 교사 기기로 간 알림에 1분간 응답이 없으면 한 번. `BOARD_TTS_DELAY_S`=60, `BOARD_TTS_REPEAT`=1). 화면은 호출 하나에 한 번만 읽고, 음성은 `TTS_ENGINE`으로 고름: `polly`면 서버가 AWS Polly 신경망 음성(Seoyeon)으로 mp3를 만들어 보내고(`GET /api/board/tts/calls/{id}`, 저장·로그 없음, 사용자 선택 2026-12-01), 실패하거나 `browser`면 기기에 있는 음성 가운데 더 자연스러운 것(신경망·온라인 음성)으로 읽음 |
 | /admin/devices | 관리자 | 등록 코드 발급(선생님·복도·교무실 공용·관리자), 코드는 한 번만 보여 줌(저장·로그 없음, 캐시 금지). 기기 목록과 폐기(자기 기기는 불가) |
 | /admin/schedule | 관리자 | 선생님 시간표·교시·학사일정 CSV 내려받기와 올리기(형식은 10장). 올리면 추가·변경·삭제 미리 보기 후 "반영". 엑셀 CSV(CP949)도 받음. 반영하면 재실을 바로 다시 계산 |
@@ -399,7 +387,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 
 ### 6.3 교사 휴대폰 앱 (`mobile-teacher/`)
 - Capacitor로 만든다. `web/`의 교사 화면을 앱에 포함해 빌드하고, 원격 웹 주소를 그대로 띄우지 않는다.
-- 기능: 코드로 등록, Free/방해 금지 즉시 전환(첫 화면), 재실 전환(자동·재실·부재), 시간표 격자 설정, 대기 호출 목록과 3가지 응답, 예약 승인·거절, 시간대 관리, 알림 설정 안내.
+- 기능: 코드로 등록, 재실 전환(자동·재실·부재), 시간표 격자 설정, 대기 호출 목록과 3가지 응답, 예약 승인·거절, 시간대 관리, 알림 설정 안내.
 - 인증: 쿠키 대신 `Authorization: Bearer`. 토큰은 Android Keystore, iOS Keychain을 쓰는 보안 저장소에 둔다.
 - 서버 CORS는 앱의 출처(설정한 Capacitor origin)만 허용한다.
 - `EventSource`는 인증 헤더를 못 보내므로 앱에서는 fetch 스트리밍 방식 SSE를 쓴다. 앱이 다시 앞에 오면 `/api/snapshot`을 부른다.
@@ -418,10 +406,9 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 2026-12-01 사용자 지시로 고쳤다. 계획과 질문은 `docs/TOOLBAR_PLAN.md`.
 
 - 작업표시줄 알림 영역의 아이콘 하나(macOS 메뉴 막대 아이콘처럼). 화면에 늘 떠 있는 막대는 만들지 않는다.
-- 아이콘은 원형 세 색: **청(재실, 호출 가능) · 적(방해 금지, 그리고 수업 중처럼 호출할 수 없는 재실) · 회(부재)**. 서버 연결이 끊기면 회색 테두리만 있는 빈 원. 색 값은 6.0 토큰(`primary`, `danger`, `text-secondary`)을 쓴다.
+- 아이콘은 원형 세 색: **청(재실, 호출 가능) · 적(수업 중처럼 호출할 수 없는 재실) · 회(부재)**. 서버 연결이 끊기면 회색 테두리만 있는 빈 원. 색 값은 6.0 토큰(`primary`, `danger`, `text-secondary`)을 쓴다.
 - 부재중 알림(응답하지 못하고 끝난 호출 중 아직 확인하지 않은 것)과 대기 호출이 있으면 원 가운데에 그 개수를 숫자로(10 이상은 "9+").
-- **왼쪽 클릭: 아이콘 위에 작은 팝업.** 맨 위의 탭 **상태 · 호출 · 설정** 셋을 눌러 오간다(2026-12-01 사용자 선택). 상태: 재실·방해 금지·부재·시간표대로 버튼과 상태 메시지. 호출: 대기 호출과 응답 버튼, 오늘 부재중 알림 목록(이 탭을 열면 확인한 것으로 침). 설정: 알림음, 시작 시 자동 실행, 시간표 설정 열기, 휴대폰 등록, 서버 연결·버전. 팝업 밖을 누르면 닫힌다.
-- **Free ↔ 방해 금지 단축키:** Ctrl+Alt+D(변경 가능, `RegisterHotKey`).
+- **왼쪽 클릭: 아이콘 위에 작은 팝업.** 맨 위의 탭 **상태 · 호출 · 설정** 셋을 눌러 오간다(2026-12-01 사용자 선택). 상태: 재실·부재·시간표대로 버튼과 상태 메시지. 호출: 대기 호출과 응답 버튼, 오늘 부재중 알림 목록(이 탭을 열면 확인한 것으로 침). 설정: 알림음, 시작 시 자동 실행, 시간표 설정 열기, 휴대폰 등록, 서버 연결·버전. 팝업 밖을 누르면 닫힌다.
 - 오른쪽 메뉴: 현재 상태와 이유(비활성 항목), 팝업 열기, 종료.
 - 30초마다, 그리고 잠금·해제·절전·복귀 즉시 신호를 보낸다.
 - `call.alert`(1단계)를 받으면 아이콘 근처에 응답 버튼 3개가 있는 항상 위 알림 창과 알림음. Windows 기본 알림(토스트)은 집중 모드에 막힐 수 있어 기본으로 쓰지 않는다. `call.closed`면 알림 창을 닫는다.
@@ -557,8 +544,8 @@ AWS 자원 생성, 도메인 변경, 과금이 생기는 작업은 사용자가 
 - 교시 시작·종료 시각 정각(시작 포함, 종료 제외)
 - 90초와 900초의 직전·정각·직후 (90초는 초과일 때 AWAY, 900초는 이상일 때 AWAY)
 - override 만료, 잠금 시 PRESENT override만 해제
-- 호출 설정 우선순위(즉시 > 주간 > 기본), 교시 경계에서 만료와 규칙 전환, 방해 금지 중 재실 자동 판정 유지, 수업 칸은 호출 불가
-- 방해 금지 전환과 응답이 동시에 오면 하나만 성공, `UNAVAILABLE`은 무응답에 미포함
+- 재실이면 호출 가능, 수업·부재는 호출 불가
+- 선생님을 끄는 것과 응답이 동시에 오면 하나만 성공, `UNAVAILABLE`은 무응답에 미포함
 - 휴일, 요일 대체, 근무 시간 밖, 자정
 
 호출
