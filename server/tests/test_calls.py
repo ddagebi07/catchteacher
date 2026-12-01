@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from datetime import timedelta
 
 from sqlalchemy import select
 
@@ -96,11 +97,12 @@ def test_others_cannot_see_or_touch(world, bare_client):
     cid = call(bare_client, w).json()["id"]
     assert bare_client.get(f"/api/calls/{cid}", headers=w["teacher2"]).status_code == 404
     assert bare_client.post(f"/api/calls/{cid}/respond", json={"action": "now"}, headers=w["teacher2"]).status_code == 404
+    ok = {"student_id": "10215"}
     assert bare_client.post(f"/api/calls/{cid}/cancel", headers=w["board"]).status_code == 403
     other_kiosk = __import__("tests.conftest", fromlist=["make_device"]).make_device(
         w["db"], "kiosk", office_id=w["office"].id)[0]
-    assert bare_client.post(f"/api/calls/{cid}/cancel", headers=other_kiosk).status_code == 404
-    assert bare_client.post(f"/api/calls/{cid}/cancel", headers=w["kiosk"]).json()["status"] == "CANCELLED"
+    assert bare_client.post(f"/api/calls/{cid}/cancel", headers=other_kiosk, json=ok).status_code == 404
+    assert bare_client.post(f"/api/calls/{cid}/cancel", headers=w["kiosk"], json=ok).json()["status"] == "CANCELLED"
 
 
 def test_dnd_closes_pending_as_unavailable_without_missed_count(world, bare_client):
@@ -222,3 +224,50 @@ def test_snapshots_by_kind(world, bare_client):
     t = bare_client.get("/api/snapshot", headers=w["teacher1"]).json()
     assert t["teacher"]["status"] == "PRESENT" and len(t["calls"]) == 1
     assert bare_client.get("/api/snapshot", headers=w["teacher2"]).json()["calls"] == []
+
+
+def test_kiosk_cancel_needs_the_same_student_id(world, bare_client):
+    """호출내역에서 닫은 호출을 취소하려면 호출할 때 쓴 학번을 다시 눌러야 한다(사용자 지시 2026-12-01)."""
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
+    url = f"/api/calls/{cid}/cancel"
+    assert bare_client.post(url, headers=w["kiosk"]).json()["error"]["code"] == "auth_required"
+    r = bare_client.post(url, headers=w["kiosk"], json={"student_id": "10216"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "student_mismatch"
+    assert bare_client.post(url, headers=w["kiosk"], json={"student_id": "99999"}).json()["error"]["code"] == "invalid_student_id"
+    # 아직 대기 중이다
+    assert bare_client.get(f"/api/calls/{cid}", headers=w["kiosk"]).json()["status"] == "PENDING"
+    assert bare_client.post(url, headers=w["kiosk"], json={"student_id": "10215"}).json()["status"] == "CANCELLED"
+    assert bare_client.post(url, headers=w["kiosk"], json={"student_id": "10215"}).status_code == 409
+
+
+def test_kiosk_cancel_guessing_is_rate_limited(world, bare_client, settings):
+    w = world
+    present(bare_client, w["teacher1"])
+    cid = call(bare_client, w).json()["id"]
+    codes = [
+        bare_client.post(f"/api/calls/{cid}/cancel", headers=w["kiosk"], json={"student_id": "10216"}).status_code
+        for _ in range(settings.RL_KIOSK_CALL_PER_MIN + 1)
+    ]
+    assert codes[0] == 403 and codes[-1] == 429
+
+
+def test_kiosk_history_lists_own_calls_without_student_id(world, bare_client):
+    w = world
+    present(bare_client, w["teacher1"])
+    present(bare_client, w["teacher2"])
+    first = call(bare_client, w).json()["id"]
+    bare_client.post(f"/api/calls/{first}/cancel", headers=w["kiosk"], json={"student_id": "10215"})
+    clock.set_now(clock.now() + timedelta(seconds=5))
+    second = call(bare_client, w, sid="20222", teacher=w["t2"]).json()["id"]
+    rows = bare_client.get("/api/calls/history", headers=w["kiosk"]).json()
+    assert [r["id"] for r in rows] == [second, first]
+    assert [r["status"] for r in rows] == ["PENDING", "CANCELLED"]
+    assert all(r["student_id"] is None for r in rows)
+    other = __import__("tests.conftest", fromlist=["make_device"]).make_device(w["db"], "kiosk", office_id=w["office"].id)[0]
+    assert bare_client.get("/api/calls/history", headers=other).json() == []
+    assert bare_client.get("/api/calls/history", headers=w["teacher1"]).status_code == 403
+    # 어제 호출은 나오지 않는다
+    clock.set_now(clock.now() + timedelta(days=1))
+    assert bare_client.get("/api/calls/history", headers=w["kiosk"]).json() == []

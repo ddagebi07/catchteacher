@@ -54,7 +54,7 @@ export function BoardPage() {
           <button className="btn board-test" title={serverTts.current ? "서버 음성(AWS Polly)" : voiceName() ?? undefined} onClick={async () => {
             setSoundOk(await tryUnlock());
             chime(1);
-            announce(announcementText({ teacher_name: "홍길동", student_id: "10203" }), serverTts.current ? "/board/tts/test" : null);
+            announce(announcementText({ teacher_name: "홍길동" }), serverTts.current ? "/board/tts/test" : null);
           }}>🔊 음성 시험</button>
         )}
         <div className="board-clock">{clockText(now)}</div>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type Duty, type Office, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, clockText, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
+import { ConnBanner, Sheet, clockText, hhmm, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
@@ -18,13 +18,16 @@ type Step =
   | { k: "unavailable"; t: TeacherStatus }
   | { k: "category"; t: TeacherStatus }
   | { k: "id"; t: TeacherStatus; category: CallCategory }
-  | { k: "waiting"; t: TeacherStatus; call: CallInfo }
+  // sid: 방금 입력한 학번. 이 창에서 취소할 때 다시 보낸다(화면 상태로만 두고 저장하지 않는다)
+  | { k: "waiting"; t: TeacherStatus; call: CallInfo; sid: string }
   | { k: "result"; t: TeacherStatus; call: CallInfo }
   // 미리 줄서기(사용자 지시 2026-12-01): 호출을 받을 수 없는 선생님께 학번·전화번호를 남긴다
   | { k: "queue"; t: TeacherStatus }
   | { k: "queued"; t: TeacherStatus }
   // 업무로 찾기(사용자 지시 2026-12-01): 담당 선생님이 여럿이거나 다른 교무실에 계실 때
-  | { k: "duty"; duty: Duty };
+  | { k: "duty"; duty: Duty }
+  // 호출내역(사용자 지시 2026-12-01): 닫은 호출 창의 호출을 학번을 다시 눌러 취소한다
+  | { k: "history" };
 
 export function KioskPage() {
   const [step, setStep] = useState<Step>({ k: "home" });
@@ -114,7 +117,10 @@ export function KioskPage() {
       <div className="topbar">
         <h1>선생님 호출</h1>
         <p className="muted kiosk-hint">{find === "teacher" ? "만날 선생님을 누르세요." : "볼일을 고르세요."}</p>
-        <Clock />
+        <div className="row">
+          <Clock />
+          <button className="btn kiosk-history-btn" onClick={() => setStep({ k: "history" })}>호출내역</button>
+        </div>
       </div>
       <ConnBanner conn={conn} />
       <div className="kiosk-mode" role="tablist" aria-label="찾는 방법">
@@ -138,7 +144,12 @@ export function KioskPage() {
           <DutySheet duty={step.duty} teachers={snap.teachers ?? []} offices={offices} home={home} pick={pick} close={() => setStep({ k: "home" })} />
         </Sheet>
       )}
-      {step.k !== "home" && step.k !== "duty" && (
+      {step.k === "history" && (
+        <Sheet onClose={() => setStep({ k: "home" })}>
+          <HistorySheet teachers={snap.teachers ?? []} close={() => setStep({ k: "home" })} />
+        </Sheet>
+      )}
+      {step.k !== "home" && step.k !== "duty" && step.k !== "history" && (
         <Sheet onClose={() => setStep({ k: "home" })}>
           <KioskSheet step={step} setStep={setStep} fresh={fresh} />
         </Sheet>
@@ -224,7 +235,7 @@ function KioskSheet({
   setStep,
   fresh,
 }: {
-  step: Exclude<Step, { k: "home" } | { k: "duty" }>;
+  step: Exclude<Step, { k: "home" } | { k: "duty" } | { k: "history" }>;
   setStep: (s: Step) => void;
   fresh: (t: TeacherStatus) => TeacherStatus;
 }) {
@@ -294,7 +305,7 @@ function KioskSheet({
 
   if (step.k === "id") return <IdStep t={t} category={step.category} header={header} setStep={setStep} />;
 
-  if (step.k === "waiting") return <Waiting t={t} call={step.call} header={header} setStep={setStep} />;
+  if (step.k === "waiting") return <Waiting t={t} call={step.call} sid={step.sid} header={header} setStep={setStep} />;
 
   // result
   const ok = step.call.status === "ACCEPTED_NOW" || step.call.status === "ACCEPTED_LATER";
@@ -350,7 +361,7 @@ function IdStep({
         category,
         auth: { method: "manual", student_id: id },
       });
-      setStep({ k: "waiting", t, call });
+      setStep({ k: "waiting", t, call, sid: id });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "호출하지 못했습니다.");
       setBusy(false);
@@ -465,11 +476,13 @@ function QueueStep({ t, header, setStep }: { t: TeacherStatus; header: React.Rea
 function Waiting({
   t,
   call,
+  sid,
   header,
   setStep,
 }: {
   t: TeacherStatus;
   call: CallInfo;
+  sid: string;
   header: React.ReactNode;
   setStep: (s: Step) => void;
 }) {
@@ -477,7 +490,7 @@ function Waiting({
   const [err, setErr] = useState("");
   const cancel = async () => {
     try {
-      const c = await post<CallInfo>(`/calls/${call.id}/cancel`);
+      const c = await post<CallInfo>(`/calls/${call.id}/cancel`, { student_id: sid });
       setStep({ k: "result", t, call: c });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "취소하지 못했습니다.");
@@ -500,6 +513,99 @@ function Waiting({
       <div className="kiosk-autoclose" aria-hidden="true">
         <span style={{ animationDuration: `${WAITING_SHOW_MS}ms` }} />
       </div>
+    </div>
+  );
+}
+
+/** 호출내역: 이 단말기에서 오늘 한 호출. 기다리는 호출은 학번을 다시 눌러 취소한다. 학번은 목록에 보이지 않는다. */
+function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: () => void }) {
+  const now = useClock();
+  const [rows, setRows] = useState<CallInfo[] | null>(null);
+  const [target, setTarget] = useState<CallInfo | null>(null);
+  const [id, setId] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setRows(await get<CallInfo[]>("/calls/history"));
+    } catch {
+      /* 연결 끊김은 배너로 보인다 */
+    }
+  }, []);
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, 5000);
+    return () => window.clearInterval(t);
+  }, [load]);
+  const onDigit = useCallback((d: string) => { setId((v) => (v.length < 5 ? v + d : v)); setErr(""); }, []);
+  const onBack = useCallback(() => setId((v) => v.slice(0, -1)), []);
+  const nameOf = (c: CallInfo) => tName(teachers.find((t) => t.id === c.teacher_id)?.name ?? c.teacher_name);
+
+  const pickTarget = (c: CallInfo) => { setTarget(c); setId(""); setErr(""); setDone(""); };
+  const cancel = async () => {
+    if (!target) return;
+    if (!validStudentId(id)) {
+      setErr("학번을 다시 확인해 주세요.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await post<CallInfo>(`/calls/${target.id}/cancel`, { student_id: id });
+      setDone(`${nameOf(target)} 선생님께 한 호출을 취소했어요.`);
+      setTarget(null);
+      setId("");
+      load();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "취소하지 못했습니다.");
+    }
+    setBusy(false);
+  };
+
+  if (target) {
+    return (
+      <div className="stack">
+        <div className="row kiosk-sheet-head">
+          <h2>호출 취소</h2>
+          <span className="muted">{nameOf(target)} 선생님 · {hhmm(target.created_at)}</span>
+        </div>
+        <p className="muted">호출할 때 누른 학번 5자리를 다시 눌러 주세요.</p>
+        <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
+          {Array.from({ length: 5 }, (_, i) => (
+            <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>
+          ))}
+        </div>
+        <Keypad onDigit={onDigit} onBack={onBack} onClear={() => setId("")} />
+        {err && <div className="banner danger" role="alert">{err}</div>}
+        <button className="btn danger block" disabled={id.length !== 5 || busy} onClick={cancel}>이 호출 취소하기</button>
+        <button className="btn block" onClick={() => setTarget(null)}>뒤로</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <div className="row kiosk-sheet-head">
+        <h2>호출내역</h2>
+        <span className="muted">이 단말기에서 오늘 한 호출</span>
+      </div>
+      {done && <div className="banner success" role="status">{done}</div>}
+      {rows === null && <p className="muted">불러오는 중…</p>}
+      {rows?.length === 0 && <p className="muted">오늘 한 호출이 없어요.</p>}
+      <ul className="kiosk-history">
+        {rows?.map((c) => (
+          <li key={c.id}>
+            <div className="list-main">
+              <b>{nameOf(c)} 선생님</b>
+              <span className="muted">
+                {hhmm(c.created_at)} · {CATEGORY_LABEL[c.category]} · {c.status === "PENDING" ? `기다리는 중 (${elapsed(c.created_at, now)})` : RESULT_LABEL[c.status]}
+              </span>
+            </div>
+            {c.status === "PENDING" && <button className="btn danger" onClick={() => pickTarget(c)}>취소</button>}
+          </li>
+        ))}
+      </ul>
+      <button className="btn primary block" onClick={close}>닫기</button>
     </div>
   );
 }

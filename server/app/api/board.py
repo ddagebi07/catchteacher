@@ -48,4 +48,4 @@ def tts_call(
     teacher = db.get(Teacher, call.teacher_id) if call else None
     if call is None or teacher is None or teacher.office_id != auth.device.office_id:
         raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
-    return _audio(tts.announcement_text(teacher.name, call.student_id), settings)
+    return _audio(tts.announcement_text(teacher.name), settings)

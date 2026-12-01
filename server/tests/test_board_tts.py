@@ -34,10 +34,7 @@ def polly(monkeypatch, settings):
 
 
 def test_text_rule_matches_board():
-    assert tts.student_id_speech("10203") == "일 공 이 공삼"
-    assert tts.student_id_speech("30113") == "삼 공 일 일삼"
-    assert tts.announcement_text("홍길동", "10203") == "홍길동 선생님, 일 공 이 공삼 학생이 복도에 있습니다."
-    assert tts.announcement_text("홍길동", None) == "홍길동 선생님, 학생이 복도에 있습니다."
+    assert tts.announcement_text("홍길동") == "홍길동 선생님, 학생이 기다리고 있습니다."
 
 
 def test_disabled_by_default(world, bare_client):
@@ -54,7 +51,7 @@ def test_call_audio_for_own_office_only(world, bare_client, polly):
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
     assert r.headers["cache-control"] == "no-store" and r.content.startswith(b"ID3")
     kw = polly.calls[-1]
-    assert kw["Text"].startswith("예시교사1 선생님,") and kw["Text"].endswith("학생이 복도에 있습니다.")
+    assert kw["Text"] == "예시교사1 선생님, 학생이 기다리고 있습니다."
     assert (kw["VoiceId"], kw["Engine"], kw["OutputFormat"]) == ("Seoyeon", "neural", "mp3")
     # 다른 교무실 공용 화면, 공용 화면이 아닌 기기
     other = w["db"].scalar(select(Office).where(Office.name == "교무실B"))
@@ -69,7 +66,7 @@ def test_test_phrase_is_cached(world, bare_client, polly):
     for _ in range(3):
         assert bare_client.get("/api/board/tts/test", headers=world["board"]).status_code == 200
     assert len(polly.calls) == 1
-    assert polly.calls[0]["Text"] == "홍길동 선생님, 일 공 이 공삼 학생이 복도에 있습니다."
+    assert polly.calls[0]["Text"] == "홍길동 선생님, 학생이 기다리고 있습니다."
 
 
 def test_polly_failure_is_503(world, bare_client, polly):

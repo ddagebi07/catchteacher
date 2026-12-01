@@ -164,10 +164,13 @@ def respond(db: Session, call_id: str, device: Device, action: str) -> Call:
     return call
 
 
-def cancel(db: Session, call_id: str, device: Device) -> Call:
+def cancel(db: Session, call_id: str, device: Device, student_id: str | None = None) -> Call:
+    """호출 취소. 복도 단말기는 호출할 때 쓴 학번을 다시 받아 맞아야 취소된다(공용 기기라서)."""
     call = db.get(Call, call_id)
     if call is None or call.origin_device_id != device.id:
         raise ApiError(404, "not_found", "호출을 찾을 수 없습니다.")
+    if device.kind == "kiosk" and student_id != call.student_id:
+        raise ApiError(403, "student_mismatch", "호출할 때 입력한 학번과 달라요. 학번을 다시 확인해 주세요.")
     res = db.execute(
         update(Call).where(Call.id == call_id, Call.status == "PENDING")
         .values(status="CANCELLED", responded_at=clock.now(), next_escalation_at=None, next_announce_at=None)
@@ -177,6 +180,19 @@ def cancel(db: Session, call_id: str, device: Device) -> Call:
     db.refresh(call)
     notify_closed(db, call)
     return call
+
+
+def kiosk_history(db: Session, device: Device, limit: int = 30) -> list[Call]:
+    """이 복도 단말기에서 오늘(서울 자정부터) 한 호출. 새것부터. 학번은 내보내지 않는다."""
+    day_start = clock.local_midnight_utc(clock.local_now().date())
+    return list(
+        db.scalars(
+            select(Call)
+            .where(Call.origin_device_id == device.id, Call.created_at >= day_start)
+            .order_by(Call.created_at.desc())
+            .limit(limit)
+        ).all()
+    )
 
 
 def first_announce_at(settings: Settings, now, *, teacher_reachable: bool):
