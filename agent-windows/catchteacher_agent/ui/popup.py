@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from catchteacher_agent import APP_NAME, VERSION
 from catchteacher_agent.icon import render
-from catchteacher_agent.state import STATUS_LABEL, ViewState, icon_spec, status_line
+from catchteacher_agent.state import ViewState, icon_spec, status_label, status_line
 from catchteacher_agent.ui.widgets import CallCard, button, clear_layout, label, local_hhmm
 
 from PySide6.QtGui import QPixmap
@@ -38,6 +38,15 @@ def selected_mode(st: ViewState) -> str | None:
     if st.status == "PRESENT":
         return "dnd" if st.call_mode == "DND" else "present"
     return None
+
+
+def _phone_text(phone: str) -> str:
+    """01012345678 → 010-1234-5678(읽기 쉽게). 모르는 모양이면 그대로."""
+    if len(phone) == 11 and phone.isdigit():
+        return f"{phone[:3]}-{phone[3:7]}-{phone[7:]}"
+    if len(phone) == 10 and phone.isdigit():
+        return f"{phone[:3]}-{phone[3:6]}-{phone[6:]}"
+    return phone
 
 
 class Popup(QWidget):
@@ -205,6 +214,7 @@ class Popup(QWidget):
             trow.addWidget(button("연결 끊김 흉내", None, self.backend.toggle_connection), 1)
             v.addLayout(trow)
             v.addWidget(button("수업 알림 시험", None, self.backend.create_test_class_notice))
+            v.addWidget(button("줄서기 시험", None, self.backend.create_test_waitlist))
         v.addStretch(1)
         bottom = QHBoxLayout()
         bottom.addWidget(label(f"{APP_NAME} {VERSION}", muted=True), 1)
@@ -277,10 +287,25 @@ class Popup(QWidget):
         elif st.status == "IN_CLASS":
             self.mode_hint.setText("지금은 수업 시간이라 호출을 받지 않습니다. 받으려면 재실을 누르세요.")
         else:
-            self.mode_hint.setText(f"지금: {STATUS_LABEL[st.status]}" + (f" · “{st.note}”" if st.note else ""))
+            self.mode_hint.setText(f"지금: {status_label(st)}" + (f" · “{st.note}”" if st.note else ""))
         n = len(st.pending) + len(st.unseen_missed)
         self.tab_buttons[1].setText(f"호출 {n}" if n and st.connected else "호출")
         self._render_calls(st)
+
+    def _render_waitlist(self, st: ViewState) -> None:
+        """복도 단말기에서 미리 줄 선 학생. 전화한 뒤 '연락함'을 누르면 서버가 번호까지 지운다."""
+        self.calls_layout.addWidget(label(f"미리 줄선 학생 {len(st.waitlist)}명", "title"))
+        if not st.waitlist:
+            self.calls_layout.addWidget(label("줄 선 학생이 없습니다.", muted=True))
+        for w in st.waitlist:
+            row = QFrame()
+            row.setObjectName("missRow")
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 6, 0, 6)
+            h.addWidget(label(f"{w.student_id}  {_phone_text(w.phone)}"), 1)
+            h.addWidget(label(local_hhmm(w.created_at), muted=True))
+            h.addWidget(button("연락함", None, lambda wid=w.id: self.backend.waitlist_done(wid)))
+            self.calls_layout.addWidget(row)
 
     def _render_calls(self, st: ViewState) -> None:
         clear_layout(self.calls_layout)
@@ -296,6 +321,8 @@ class Popup(QWidget):
             card = CallCard(c, self.backend.respond)
             self.cards.append(card)
             self.calls_layout.addWidget(card)
+        self.calls_layout.addSpacing(6)
+        self._render_waitlist(st)
         self.calls_layout.addSpacing(6)
         self.calls_layout.addWidget(label(f"오늘 부재중 {len(st.missed)}건", "title"))
         if not st.missed:

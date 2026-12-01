@@ -15,7 +15,15 @@ from dataclasses import replace
 from PySide6.QtCore import QObject, Signal
 
 from catchteacher_agent.client import ApiClient, ApiError
-from catchteacher_agent.state import ViewState, apply_call, apply_teacher, call_from_dict, from_snapshot, mask_student
+from catchteacher_agent.state import (
+    ViewState,
+    apply_call,
+    apply_teacher,
+    apply_waitlist,
+    call_from_dict,
+    from_snapshot,
+    mask_student,
+)
 from catchteacher_agent.stream import StreamWorker
 
 log = logging.getLogger("catchteacher")
@@ -104,6 +112,9 @@ class ServerBackend(QObject):
             if call.is_pending:
                 log.info("호출 알림 %s %s", mask_student(call.student_id), call.category)
                 self.alert.emit(call)
+        elif name == "waitlist.changed":
+            if data.get("teacher_id") == self.teacher_id:
+                self.refresh_waitlist()  # 번호는 이벤트에 없다. 서버에서 다시 읽는다
         elif name == "class.upcoming":
             if data.get("teacher_id") == self.teacher_id:
                 log.info("수업 알림 %s교시", data.get("period_no"))
@@ -113,8 +124,9 @@ class ServerBackend(QObject):
             self.closed.emit(data["id"])
 
     # ── 요청 ─────────────────────────────────
-    def _submit(self, work: Callable[[], Callable[[ViewState], ViewState]]) -> None:
-        self.busy.emit(True)
+    def _submit(self, work: Callable[[], Callable[[ViewState], ViewState]], quiet: bool = False) -> None:
+        if not quiet:
+            self.busy.emit(True)
 
         def run() -> None:
             try:
@@ -163,6 +175,22 @@ class ServerBackend(QObject):
 
         self._submit(work)
         # 응답 성공 뒤 서버가 call.closed를 보내므로 알림 창은 그때 닫힌다.
+
+    def refresh_waitlist(self) -> None:
+        def work():  # noqa: ANN202
+            rows = self.api.waitlist()
+            return lambda st: apply_waitlist(st, rows)
+
+        self._submit(work, quiet=True)
+
+    def waitlist_done(self, entry_id: int) -> None:
+        """연락함: 서버가 행과 전화번호를 지운다. 성공하면 목록에서 뺀다."""
+
+        def work():  # noqa: ANN202
+            self.api.waitlist_done(entry_id)
+            return lambda st: replace(st, waitlist=tuple(w for w in st.waitlist if w.id != entry_id))
+
+        self._submit(work)
 
     def set_seen(self, seen: frozenset[str]) -> None:
         self._emit(replace(self.state, seen_missed=seen))

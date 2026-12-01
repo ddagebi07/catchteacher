@@ -72,7 +72,7 @@ class ApiClient:
         except httpx.HTTPError as e:
             raise _network_error(e) from None
         _raise_for(resp)
-        return resp.json()
+        return resp.json() if resp.content else None  # 204는 본문이 없다
 
     # ── 등록 ─────────────────────────────────
     def pair(self, code: str, label: str) -> PairResult:
@@ -94,6 +94,12 @@ class ApiClient:
 
     def put_call_mode(self, mode: str) -> dict:
         return self._req("PUT", "/teacher/call-mode", {"mode": mode})
+
+    def waitlist(self) -> list[dict]:
+        return self._req("GET", "/teacher/waitlist")
+
+    def waitlist_done(self, entry_id: int) -> None:
+        self._req("POST", f"/teacher/waitlist/{entry_id}/done")
 
     def put_note(self, text: str) -> dict:
         return self._req("PUT", "/teacher/note", {"text": text})
