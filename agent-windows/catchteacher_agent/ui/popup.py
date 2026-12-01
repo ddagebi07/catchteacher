@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from catchteacher_agent import APP_NAME, VERSION
 from catchteacher_agent.icon import render
-from catchteacher_agent.state import ViewState, icon_spec, status_label, status_line
+from catchteacher_agent.state import ViewState, badge_count, icon_spec, status_label, status_line
 from catchteacher_agent.ui.widgets import CallCard, button, clear_layout, label, local_hhmm
 
 from PySide6.QtGui import QPixmap
@@ -290,7 +290,7 @@ class Popup(QWidget):
             self.mode_hint.setText("지금은 수업 시간이라 호출을 받지 않습니다. 받으려면 재실을 누르세요.")
         else:
             self.mode_hint.setText(f"지금: {status_label(st)}" + (f" · “{st.note}”" if st.note else ""))
-        n = len(st.pending) + len(st.unseen_missed)
+        n = badge_count(st)
         self.tab_buttons[1].setText(f"호출 {n}" if n and st.connected else "호출")
         self._render_calls(st)
 

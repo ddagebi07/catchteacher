@@ -249,3 +249,14 @@ def test_pair_dialog_accepts_korean_name_or_code(qapp):
     d._on_edit("ab2c 3d4e")
     assert d.code.text() == "AB2C3D4E" and d.ok.isEnabled()
     d.deleteLater()
+
+
+def test_waitlist_raises_calls_tab_count_and_done_lowers_it(qapp):
+    b, p = make(qapp)
+    b.create_test_waitlist()
+    b.create_test_waitlist()
+    assert p.tab_buttons[1].text() == "호출 2"
+    b.waitlist_done(b.state.waitlist[0].id)
+    assert p.tab_buttons[1].text() == "호출 1"
+    b.waitlist_done(b.state.waitlist[0].id)
+    assert p.tab_buttons[1].text() == "호출"

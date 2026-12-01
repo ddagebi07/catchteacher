@@ -103,11 +103,16 @@ def icon_color(st: ViewState) -> IconColor:
     return "red"
 
 
+def badge_count(st: ViewState) -> int:
+    """동그라미 안 숫자: 대기 호출 + 확인 안 한 부재중 + 미리 줄 선 학생. 줄 선 학생은 '연락함'을 누를 때까지 빠지지 않는다."""
+    return len(st.pending) + len(st.unseen_missed) + len(st.waitlist)
+
+
 def icon_spec(st: ViewState) -> IconSpec:
     if not st.connected:
         # 끊긴 동안의 상태·숫자는 현재처럼 보여 주지 않는다(PLAN 14).
         return IconSpec(color="gray", hollow=True, count=0)
-    return IconSpec(color=icon_color(st), hollow=False, count=len(st.pending) + len(st.unseen_missed))
+    return IconSpec(color=icon_color(st), hollow=False, count=badge_count(st))
 
 
 def badge_text(count: int) -> str:
