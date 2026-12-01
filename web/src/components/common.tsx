@@ -33,8 +33,8 @@ export function StatusBadge({ t }: { t: Pick<TeacherStatus, "status" | "call_mod
 
 export function ConnBanner({ conn }: { conn: ConnState }) {
   if (conn === "live" || conn === "connecting") return null;
-  if (conn === "polling") return <div className="banner warning">실시간 연결이 끊겨 10초마다 새로 고치는 중입니다</div>;
-  return <div className="banner danger" role="alert">연결 끊김 · 화면의 정보가 최신이 아닐 수 있습니다</div>;
+  if (conn === "polling") return <div className="banner warning">다시 연결하는 중이에요. 그동안 화면은 10초마다 새로 고쳐져요.</div>;
+  return <div className="banner warning" role="status">잠시만 기다려 주세요. 다시 연결하는 중이에요. 화면의 정보가 조금 늦을 수 있어요.</div>;
 }
 
 export function Sheet({ children, onClose }: { children: ReactNode; onClose: () => void }) {
