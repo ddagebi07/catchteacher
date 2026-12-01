@@ -11,7 +11,7 @@ from catchteacher_agent.state import ViewState
 def make(qapp):
     b = DemoBackend()
     p = Popup(b, {"sound": lambda on: None, "autostart": lambda on: None, "quit": lambda: None, "unregister": lambda: None,
-                       "auto_update": lambda on: None, "update_now": lambda: None})
+                       "auto_update": lambda on: None, "update_now": lambda: None, "guide": lambda: None})
     b.changed.connect(p.render)
     b.busy.connect(p.set_busy)
     p.render(b.state)
@@ -161,3 +161,37 @@ def test_later_button_sends_chosen_minutes_and_remembers(qapp):
     assert not card.minutes.isEnabled() and not card.later_button.isEnabled()
     card.deleteLater()
     LaterPref.minutes, LaterPref.on_change = 5, None
+
+
+def test_guide_pages_and_buttons(qapp):
+    from catchteacher_agent.ui.guide import PAGES, GuideDialog
+
+    g = GuideDialog(first_run=True)
+    assert len(PAGES) == 5 and g.step.text() == "1 / 5" and g.prev.isHidden()
+    for _ in range(len(PAGES) - 1):
+        g.go(1)
+    assert g.next.text() == "시작하기" and not g.prev.isHidden()
+    all_text = " ".join(lb.text() for lb in g.findChildren(type(g.title)))
+    assert "^" in all_text and "끌어서" in all_text  # 숨겨진 아이콘 안내
+    g.go(-1)
+    assert g.next.text() == "다음"
+    g.go(1), g.go(1)
+    assert g.result() == g.DialogCode.Accepted
+    g.deleteLater()
+
+
+def test_guide_color_page_lists_three_colors(qapp):
+    from catchteacher_agent.ui.guide import GuideDialog
+
+    g = GuideDialog()
+    g.show_page(1)
+    texts = [lb.text() for lb in g.findChildren(type(g.title))]
+    assert any(t.startswith("파랑") for t in texts) and any(t.startswith("빨강") for t in texts) and any(t.startswith("회색") for t in texts)
+    g.deleteLater()
+
+
+def test_settings_has_guide_button(qapp):
+    from PySide6.QtWidgets import QPushButton
+
+    b, p = make(qapp)
+    assert any(x.text() == "사용 안내 보기" for x in p.findChildren(QPushButton))

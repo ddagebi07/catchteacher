@@ -17,6 +17,7 @@ from catchteacher_agent.icon import make_icon
 from catchteacher_agent.sound import ensure_chime
 from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_line
 from catchteacher_agent.ui.alert import AlertWindow
+from catchteacher_agent.ui.guide import GuideDialog
 from catchteacher_agent.ui.widgets import LaterPref
 from catchteacher_agent.ui.notice import ClassNoticeWindow, notice_key
 from catchteacher_agent.ui.popup import Popup
@@ -56,7 +57,8 @@ class TrayApp:
             hints.colorSchemeChanged.connect(lambda _s: app.setStyleSheet(stylesheet()))
 
         self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister,
-                                   "auto_update": self.set_auto_update, "update_now": self.update_now})
+                                   "auto_update": self.set_auto_update, "update_now": self.update_now,
+                                   "guide": self.show_guide})
         self.popup.tab_changed.connect(self._on_tab)
         self.alert = AlertWindow(backend.respond, self.open_popup)
         self.notice = ClassNoticeWindow()
@@ -108,6 +110,9 @@ class TrayApp:
         self._show_update_settings()
         self.render(backend.state)
         self.tray.show()
+        self.guide = None
+        if not getattr(backend, "is_demo", False) and not self.settings.guide_seen:
+            QTimer.singleShot(800, lambda: self.show_guide(first_run=True))  # 처음 한 번만 자동으로
         log.info("시작")
 
     # ── 그리기 ───────────────────────────────
@@ -247,6 +252,22 @@ class TrayApp:
         self.last_signal = f"{SIGNAL_LABEL[kind]}({datetime.now():%H:%M:%S})"
         log.info("PC 신호 %s", kind)
 
+    def show_guide(self, first_run: bool = False) -> None:
+        """사용 안내. 처음에는 저절로, 이후에는 설정 탭의 '사용 안내 보기'로."""
+        if self.guide is not None and self.guide.isVisible():
+            self.guide.raise_()
+            return
+        self.popup.hide()
+        self.guide = GuideDialog(first_run)
+        self.guide.finished.connect(lambda _r: self._guide_done())
+        self.guide.show()
+        self.guide.raise_()
+
+    def _guide_done(self) -> None:
+        if not self.settings.guide_seen:
+            self.settings.guide_seen = True
+            config.save(self.settings, self.folder)
+
     def _save_later_minutes(self, minutes: int) -> None:
         self.settings.later_minutes = minutes
         config.save(self.settings, self.folder)
@@ -313,6 +334,8 @@ class TrayApp:
         self.popup.hide()
         self.alert.hide()
         self.notice.hide()
+        if self.guide is not None:
+            self.guide.close()
         self.ticker.stop()
         self.sound_repeat.stop()
         self.app.removeNativeEventFilter(self.signal_filter)

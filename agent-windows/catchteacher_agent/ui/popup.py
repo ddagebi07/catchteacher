@@ -189,6 +189,7 @@ class Popup(QWidget):
         self.update_btn = button("지금 확인", None, self.actions["update_now"])
         upd.addWidget(self.update_btn)
         v.addLayout(upd)
+        v.addWidget(button("사용 안내 보기", None, self.actions["guide"]))
         row = QHBoxLayout()
         sched = button("시간표 설정 열기")
         phone = button("휴대폰 등록")
