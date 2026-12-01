@@ -129,3 +129,24 @@ def test_waitlist_requests_and_204():
     assert api.waitlist_done(1) is None
     assert seen == [("GET", "/api/teacher/waitlist"), ("POST", "/api/teacher/waitlist/1/done")]
     api.close()
+
+
+def test_respond_sends_minutes_only_for_later():
+    import json
+
+    import httpx
+
+    from catchteacher_agent.client import ApiClient
+
+    bodies = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(req.content))
+        return httpx.Response(200, json={})
+
+    api = ApiClient("https://x.example", "tok", transport=httpx.MockTransport(handler))
+    api.respond("c1", "later", 15)
+    api.respond("c1", "later")
+    api.respond("c1", "now", 15)  # 분은 '나중에'에서만 보낸다
+    assert bodies == [{"action": "later", "minutes": 15}, {"action": "later"}, {"action": "now"}]
+    api.close()

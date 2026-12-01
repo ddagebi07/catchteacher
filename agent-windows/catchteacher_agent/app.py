@@ -17,6 +17,7 @@ from catchteacher_agent.icon import make_icon
 from catchteacher_agent.sound import ensure_chime
 from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_line
 from catchteacher_agent.ui.alert import AlertWindow
+from catchteacher_agent.ui.widgets import LaterPref
 from catchteacher_agent.ui.notice import ClassNoticeWindow, notice_key
 from catchteacher_agent.ui.popup import Popup
 from catchteacher_agent.ui.style import stylesheet
@@ -44,6 +45,8 @@ class TrayApp:
         self.folder = config.app_dir()
         self.settings = config.load(self.folder)
         self.chime = str(ensure_chime(self.folder))
+        LaterPref.minutes = max(1, min(60, self.settings.later_minutes))
+        LaterPref.on_change = self._save_later_minutes
         self.last_signal = "아직 없음"
         self.calls_tab_viewed = False
 
@@ -243,6 +246,10 @@ class TrayApp:
     def on_signal(self, kind: str) -> None:
         self.last_signal = f"{SIGNAL_LABEL[kind]}({datetime.now():%H:%M:%S})"
         log.info("PC 신호 %s", kind)
+
+    def _save_later_minutes(self, minutes: int) -> None:
+        self.settings.later_minutes = minutes
+        config.save(self.settings, self.folder)
 
     def set_sound(self, on: bool) -> None:
         self.settings.sound = on
