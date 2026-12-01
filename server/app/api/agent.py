@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
@@ -32,6 +33,7 @@ class AgentLatest(BaseModel):
     sha256: str
     size: int
     url: str
+    updated_at: datetime | None = None  # 서버가 이 빌드를 받아 둔 시각(다운로드 페이지에 '올라온 날'로 보인다)
 
 
 def read_latest(settings: Settings) -> AgentLatest | None:
@@ -39,13 +41,15 @@ def read_latest(settings: Settings) -> AgentLatest | None:
     folder = settings.agent_dir
     try:
         meta = json.loads((folder / "latest.json").read_text(encoding="utf-8"))
-        size = (folder / EXE_NAME).stat().st_size
+        st = (folder / EXE_NAME).stat()
+        size = st.st_size
         build, sha = int(meta["build"]), str(meta["sha256"]).lower()
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if build <= 0 or not _SHA.match(sha) or size != int(meta.get("size", size)):
         return None
-    return AgentLatest(build=build, version=str(meta.get("version", f"b{build}")), sha256=sha, size=size, url="/api/agent/download")
+    return AgentLatest(build=build, version=str(meta.get("version", f"b{build}")), sha256=sha, size=size, url="/api/agent/download",
+                       updated_at=datetime.fromtimestamp(st.st_mtime, tz=timezone.utc))
 
 
 @router.get("/latest", response_model=AgentLatest, summary="교사 PC 프로그램 최신판 정보")

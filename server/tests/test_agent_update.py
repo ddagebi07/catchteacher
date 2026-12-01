@@ -36,7 +36,9 @@ def test_latest_and_download_without_login(settings, bare_client):
     meta = _publish(settings, 12)
     r = bare_client.get("/api/agent/latest")
     assert r.status_code == 200
-    assert r.json() == {"build": 12, "version": "0.4.12", "sha256": meta["sha256"], "size": meta["size"], "url": "/api/agent/download"}
+    body = r.json()
+    assert body.pop("updated_at")  # 받아 둔 시각(다운로드 페이지용)
+    assert body == {"build": 12, "version": "0.4.12", "sha256": meta["sha256"], "size": meta["size"], "url": "/api/agent/download"}
     d = bare_client.get("/api/agent/download")
     assert d.status_code == 200
     assert d.content == b"MZ fake exe"

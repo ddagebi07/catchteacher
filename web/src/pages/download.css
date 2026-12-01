@@ -1,0 +1,15 @@
+/* 내려받기 안내 페이지. 색·크기는 tokens.css의 변수만 쓴다(CLAUDE.md). */
+.download .center { text-align: center; margin: 0; }
+.download .get { align-items: stretch; padding: 24px var(--space-card); }
+.download .btn.big { display: flex; align-items: center; justify-content: center; min-height: 64px; font-size: var(--text-xl); text-decoration: none; }
+.download .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-card); }
+.download .steps li { display: flex; gap: 12px; align-items: flex-start; }
+.download .steps p { margin: 4px 0 0; color: var(--text); line-height: 1.6; }
+.download .num {
+  flex: none; width: 32px; height: 32px; border-radius: var(--radius-pill); background: var(--primary-tint);
+  color: var(--primary-text); display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.download .plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.6; }
+.download .verify summary { cursor: pointer; font-weight: 600; color: var(--text-strong); min-height: var(--touch-min); display: flex; align-items: center; }
+.download .verify code { display: block; word-break: break-all; font-size: var(--text-sm); background: var(--surface-raised); border-radius: var(--radius-input); padding: 10px 12px; }
+.download footer a { color: var(--primary-text); }

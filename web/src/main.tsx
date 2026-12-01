@@ -11,6 +11,7 @@ import { AdminRosterPage } from "./pages/AdminRosterPage";
 import { AdminDevicesPage } from "./pages/AdminDevicesPage";
 import { AdminSchedulePage } from "./pages/AdminSchedulePage";
 import { AdminDutiesPage } from "./pages/AdminDutiesPage";
+import { DownloadPage } from "./pages/DownloadPage";
 import { BoardPage } from "./pages/BoardPage";
 import { KioskPage } from "./pages/KioskPage";
 import { TeacherPage } from "./pages/TeacherPage";
@@ -24,6 +25,7 @@ function Home() {
       <Link className="card" to="/kiosk">복도 화면 (학생 호출)</Link>
       <Link className="card" to="/teacher">교사 화면 (상태 전환, 호출 확인)</Link>
       <Link className="card" to="/board">교무실 공용 화면 (호출 알림)</Link>
+      <Link className="card" to="/download">선생님 PC 프로그램 내려받기</Link>
       <Link className="card" to="/admin">관리자 · 자리 배치, 명단, 시간표, 기기 등록</Link>
     </main>
   );
@@ -47,6 +49,7 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/download" element={<DownloadPage />} />
       <Route
         path="/kiosk"
         element={
