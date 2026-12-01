@@ -3,7 +3,7 @@ import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL } from "../api/types";
 import { ConnBanner, clockText, elapsed, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
-import { announce, announcementText, chime, hasKoreanVoice, speak, ttsSupported, tryUnlock, voiceName } from "../components/sound";
+import { announce, announcementText, chime, hasKoreanVoice, onKoreanVoice, speak, ttsSupported, tryUnlock, voiceName } from "../components/sound";
 import "./board.css";
 
 // 교무실 공용 화면(StanbyME 등, PLAN 6.0.1 /board): 표시 전용, 큰 글씨. 호출이 오면 크게 띄우고 알림음.
@@ -30,7 +30,11 @@ export function BoardPage() {
   const [voice, setVoice] = useState<"ok" | "no_korean" | "unsupported" | null>(null);
   useEffect(() => {
     if (!ttsSupported()) setVoice("unsupported");
-    else hasKoreanVoice().then((ok) => setVoice(ok ? "ok" : "no_korean"));
+    else {
+      hasKoreanVoice().then((ok) => setVoice(ok ? "ok" : "no_korean"));
+      // 음성 목록이 늦게 오는 기기에서 잘못 띄운 안내를 거둔다
+      return onKoreanVoice(() => setVoice("ok"));
+    }
   }, []);
   const { snap, conn } = useLive(onEvent);
   serverTts.current = snap?.tts_engine === "polly";
@@ -67,7 +71,7 @@ export function BoardPage() {
       )}
 
       {voice === "unsupported" && !serverTts.current && <div className="banner warning">이 브라우저는 음성 안내를 지원하지 않아요. 알림음만 납니다.</div>}
-      {voice === "no_korean" && !serverTts.current && <div className="banner warning">한국어 음성이 없어 음성 안내가 어색할 수 있어요.</div>}
+      {voice === "no_korean" && !serverTts.current && <div className="banner warning">이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있어요. 기기 설정에서 한국어 음성을 설치하면 해결돼요. (서버 음성을 켜면 기기와 상관없이 같은 목소리로 나와요.)</div>}
 
       {calls.length > 0 ? (
         <section className={`board-calls n${Math.min(calls.length, 9)}`} aria-live="assertive">

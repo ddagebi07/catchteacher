@@ -89,7 +89,7 @@ flowchart LR
 | `GET /api/calls/{id}` | 만든 기기, 해당 교사 | ✅ (복도 기기에는 학번을 돌려주지 않음) |
 | `POST /api/calls/{id}/cancel` | 만든 기기(복도 단말기는 본문 `{student_id}` 필수) | ✅ |
 | `GET /api/calls/history` | 복도 단말기 | ✅ |
-| `POST /api/calls/{id}/respond` | 해당 교사 | ✅ now / later / decline |
+| `POST /api/calls/{id}/respond` | 해당 교사 | ✅ now / later / decline. later는 `minutes`(1~60, 빼면 5) 선택, 호출 JSON에 `later_minutes` |
 | `GET /api/teacher/calls` | teacher | ✅ 대기 + 오늘 |
 | `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |
 | `GET·PUT /api/teacher/presence` | teacher | ✅ PRESENT/AWAY는 다음 교시 경계까지(`presence_expires_at`), AUTO는 시간표대로 |

@@ -114,7 +114,7 @@ teacher-call/
 | periods | id, weekday(1-7), period_no, kind(`class`,`break`,`lunch`,`after`), label, start_time, end_time. unique(weekday, period_no) |
 | timetable | teacher_id, weekday, period_no. unique 세 컬럼 |
 | calendar_days | date(PK), type(`holiday`,`use_weekday`), use_weekday? |
-| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, next_announce_at?, announce_count, responded_at?, responded_device_id?, origin_device_id |
+| calls | id(UUID), student_id, teacher_id, category(`question`,`consult`,`submit`,`etc`), status, auth_method(`qr`,`manual`,`device`), created_at, expires_at, level(0-3), next_escalation_at?, next_announce_at?, announce_count, responded_at?, later_minutes?, responded_device_id?, origin_device_id |
 | deliveries | id, call_id, level, channel(`monitor`,`laptop`,`phone`), result(`sent`,`skipped`,`failed`), at, detail |
 | push_subscriptions | id, device_id, type(`webpush`,`fcm`), endpoint_or_token(unique), p256dh?, auth?, created_at |
 | availability_rules | id, teacher_id, weekday, start_time, end_time, valid_from, valid_to |
@@ -281,7 +281,7 @@ PENDING ─ 지금 나감 ─> ACCEPTED_NOW
 | GET /calls/{id} | 생성 기기, 해당 교사 | 상태 |
 | POST /calls/{id}/cancel | 생성 기기 | 복도 단말기는 본문 `{student_id}`를 다시 받아 호출한 학번과 같아야 취소된다(`student_mismatch` 403, 시도는 분당 `RL_KIOSK_CALL_PER_MIN`) |
 | GET /calls/history | 복도 단말기 | 이 단말기에서 서울 오늘 한 호출(최근 30건, 학번 없음) |
-| POST /calls/{id}/respond | 해당 teacher 기기 | `{action: "now"|"later"|"decline"}` |
+| POST /calls/{id}/respond | 해당 teacher 기기 | `{action: "now"|"later"|"decline", minutes?: 1~60}`. `minutes`는 `later`일 때만(빼면 5분). 응답과 호출 JSON에 `later_minutes`로 돌아가며 학생·복도 화면에 "N분 후에 나갑니다"로 보인다(2026-12-01 사용자 지시, 'N분 뒤 나가기') |
 | GET /teacher/calls?status=pending | teacher | |
 | POST /teacher/signal | teacher_agent | `{locked, suspended, idle_seconds}` |
 | PUT /teacher/presence | teacher | `{status: "AUTO"\|"PRESENT"\|"AWAY"}` |

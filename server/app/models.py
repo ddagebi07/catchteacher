@@ -240,6 +240,7 @@ class Call(Base):
     next_announce_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     announce_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    later_minutes: Mapped[int | None] = mapped_column(Integer)  # '몇 분 뒤 나감'(ACCEPTED_LATER일 때, 사용자 지시 2026-12-01)
     responded_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"))
     origin_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
 

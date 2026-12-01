@@ -106,3 +106,7 @@ button { font: inherit; cursor: pointer; }
 @keyframes server-wait-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .server-wait-spinner { animation-duration: 3s; } }
 .list-main { flex: 1; min-width: 0; }
+
+/* 'N분 뒤 나가기': − [분] + 버튼 */
+.later-box { display: inline-flex; align-items: center; gap: 4px; }
+.later-box .later-minutes { width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }

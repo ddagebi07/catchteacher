@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, RESULT_LABEL, type CallCategory, type CallInfo, type Duty, type Office, type TeacherStatus } from "../api/types";
+import { CATEGORY_LABEL, resultLabel, type CallCategory, type CallInfo, type Duty, type Office, type TeacherStatus } from "../api/types";
 import { ConnBanner, Sheet, clockText, hhmm, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
@@ -313,7 +313,7 @@ function KioskSheet({
     <div className="stack">
       {header}
       <div className={`kiosk-big ${ok ? "tone-success" : "tone-neutral"}`} role="status">
-        {RESULT_LABEL[step.call.status]}
+        {resultLabel(step.call)}
       </div>
       {ok && <p className="muted">교무실 앞에서 기다려 주세요.</p>}
       <button className="btn primary block" onClick={home}>닫기</button>
@@ -598,7 +598,7 @@ function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: (
             <div className="list-main">
               <b>{nameOf(c)} 선생님</b>
               <span className="muted">
-                {hhmm(c.created_at)} · {CATEGORY_LABEL[c.category]} · {c.status === "PENDING" ? `기다리는 중 (${elapsed(c.created_at, now)})` : RESULT_LABEL[c.status]}
+                {hhmm(c.created_at)} · {CATEGORY_LABEL[c.category]} · {c.status === "PENDING" ? `기다리는 중 (${elapsed(c.created_at, now)})` : resultLabel(c)}
               </span>
             </div>
             {c.status === "PENDING" && <button className="btn danger" onClick={() => pickTarget(c)}>취소</button>}
