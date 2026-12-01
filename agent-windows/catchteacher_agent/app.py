@@ -17,6 +17,7 @@ from catchteacher_agent.icon import make_icon
 from catchteacher_agent.sound import ensure_chime
 from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_line
 from catchteacher_agent.ui.alert import AlertWindow
+from catchteacher_agent.ui.guide import GuideDialog
 from catchteacher_agent.ui.widgets import LaterPref
 from catchteacher_agent.ui.notice import ClassNoticeWindow, notice_key
 from catchteacher_agent.ui.popup import Popup
@@ -56,7 +57,8 @@ class TrayApp:
             hints.colorSchemeChanged.connect(lambda _s: app.setStyleSheet(stylesheet()))
 
         self.popup = Popup(backend, {"sound": self.set_sound, "autostart": self.set_autostart, "quit": self.quit, "unregister": self.unregister,
-                                   "auto_update": self.set_auto_update, "update_now": self.update_now})
+                                   "auto_update": self.set_auto_update, "update_now": self.update_now,
+                                   "guide": self.show_guide})
         self.popup.tab_changed.connect(self._on_tab)
         self.alert = AlertWindow(backend.respond, self.open_popup)
         self.notice = ClassNoticeWindow()
@@ -104,10 +106,14 @@ class TrayApp:
             self.updater = UpdateManager(backend.server_url, self.folder, self.settings.auto_update)
             self.updater.status.connect(self.popup.set_update_text)
 
+        self.ensure_autostart()
         self.popup.set_settings(self.settings.sound, self._autostart_state())
         self._show_update_settings()
         self.render(backend.state)
         self.tray.show()
+        self.guide = None
+        if not getattr(backend, "is_demo", False) and not self.settings.guide_seen:
+            QTimer.singleShot(800, lambda: self.show_guide(first_run=True))  # 처음 한 번만 자동으로
         log.info("시작")
 
     # ── 그리기 ───────────────────────────────
@@ -247,6 +253,22 @@ class TrayApp:
         self.last_signal = f"{SIGNAL_LABEL[kind]}({datetime.now():%H:%M:%S})"
         log.info("PC 신호 %s", kind)
 
+    def show_guide(self, first_run: bool = False) -> None:
+        """사용 안내. 처음에는 저절로, 이후에는 설정 탭의 '사용 안내 보기'로."""
+        if self.guide is not None and self.guide.isVisible():
+            self.guide.raise_()
+            return
+        self.popup.hide()
+        self.guide = GuideDialog(first_run)
+        self.guide.finished.connect(lambda _r: self._guide_done())
+        self.guide.show()
+        self.guide.raise_()
+
+    def _guide_done(self) -> None:
+        if not self.settings.guide_seen:
+            self.settings.guide_seen = True
+            config.save(self.settings, self.folder)
+
     def _save_later_minutes(self, minutes: int) -> None:
         self.settings.later_minutes = minutes
         config.save(self.settings, self.folder)
@@ -258,9 +280,30 @@ class TrayApp:
     def _autostart_state(self) -> bool | None:
         return win_signals.autostart_enabled() if win_signals.autostart_supported() else None
 
+    def _exe_for_autostart(self) -> str:
+        # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다. 자동 업데이트는 같은 경로의 파일을 바꾸므로 경로가 그대로다.
+        return os.path.abspath(sys.argv[0])
+
+    def ensure_autostart(self) -> None:
+        """켤 때마다 확인한다: 사용자가 끄지 않았다면(기본 켬) 시작 등록을 현재 exe 경로로 맞춘다.
+        처음 설치했을 때 켜지고, exe를 옮기거나 레지스트리가 지워졌을 때도 다시 고쳐진다."""
+        if not win_signals.autostart_supported() or not self.settings.autostart:
+            return
+        try:
+            removed = win_signals.cleanup_legacy_startup()  # 옛 빌드의 시작 항목이 남아 두 번 뜨는 것을 막는다
+            if removed:
+                log.info("옛 시작 항목 정리: %s", ", ".join(removed))
+            win_signals.set_autostart(True, self._exe_for_autostart())
+        except OSError as e:
+            log.warning("자동 시작 등록 실패: %s", e)
+
     def set_autostart(self, on: bool) -> None:
-        # Nuitka onefile에서는 sys.argv[0]이 설치된 exe 경로다.
-        win_signals.set_autostart(on, os.path.abspath(sys.argv[0]))
+        self.settings.autostart = on
+        config.save(self.settings, self.folder)
+        try:
+            win_signals.set_autostart(on, self._exe_for_autostart())
+        except OSError as e:
+            log.warning("자동 시작 변경 실패: %s", e)
         self.popup.set_settings(self.settings.sound, self._autostart_state())
 
     def _show_update_settings(self) -> None:
@@ -313,6 +356,8 @@ class TrayApp:
         self.popup.hide()
         self.alert.hide()
         self.notice.hide()
+        if self.guide is not None:
+            self.guide.close()
         self.ticker.stop()
         self.sound_repeat.stop()
         self.app.removeNativeEventFilter(self.signal_filter)

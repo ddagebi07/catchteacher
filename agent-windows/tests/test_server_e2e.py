@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtTest import QTest
 
 pytestmark = pytest.mark.skipif(os.environ.get("CATCHTEACHER_E2E") != "1", reason="CATCHTEACHER_E2E=1일 때만")
@@ -101,10 +102,10 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
 
         b.set_mode("present")
         assert wait_until(lambda: b.state.status == "PRESENT" and b.state.callable)
-        b.set_mode("away")
-        assert wait_until(lambda: b.state.status == "AWAY" and not b.state.callable)
+        b.set_mode("dnd")
+        assert wait_until(lambda: b.state.call_mode == "DND" and not b.state.callable)
         b.set_mode("present")
-        assert wait_until(lambda: b.state.status == "PRESENT" and b.state.callable)
+        assert wait_until(lambda: b.state.call_mode == "FREE" and b.state.callable)
         b.set_note("회의 중")
         assert wait_until(lambda: b.state.note == "회의 중")
 
@@ -147,6 +148,9 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
         assert errors == []
     finally:
         b.stop()
+        b.deleteLater()  # Qt 객체를 정리하지 않으면 pytest 종료 때 가끔 비정상 종료(139)한다
+        QTest.qWait(50)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_wrong_code_message(server):
@@ -156,3 +160,14 @@ def test_wrong_code_message(server):
     with pytest.raises(ApiError) as e:
         register(server["base"], "ABCDEFGH")
     assert e.value.code == "invalid_code"
+
+
+def test_register_by_korean_name(server):
+    from catchteacher_agent.client import ApiError
+    from catchteacher_agent.ui.pair_dialog import register
+
+    reg = register(server["base"], "예시교사2")
+    assert reg.teacher_name == "예시교사2" and reg.token
+    with pytest.raises(ApiError) as e:
+        register(server["base"], "없는선생님")
+    assert e.value.code == "unknown_teacher"

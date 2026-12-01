@@ -49,7 +49,9 @@ def main() -> int:
     log = config.setup_logging(folder)
     lock = QLockFile(str(folder / "agent.lock"))  # 중복 실행 방지(PLAN 7.3)
     # 업데이트로 다시 뜬 경우 이전 프로그램이 끝나기를 기다린다.
-    if not lock.tryLock(15000 if "--after-update" in sys.argv else 100):
+    from catchteacher_agent import BUILD, single_instance
+
+    if not single_instance.acquire(lock, folder, BUILD, wait_ms=15000 if "--after-update" in sys.argv else 100):
         QMessageBox.information(None, APP_NAME, "이미 실행 중입니다. 작업표시줄 오른쪽 아이콘을 눌러 주세요.")
         return 0
     if not QSystemTrayIcon.isSystemTrayAvailable():

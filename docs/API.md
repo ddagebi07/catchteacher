@@ -67,6 +67,7 @@ flowchart LR
 | `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
 | `POST /api/students/unregister` | student | ✅ |
 | `POST /api/devices/pair` | 미인증 | ✅ |
+| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 PC가 이름으로 등록. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
 | `GET /api/me` | 모든 기기 | ✅ |
 | `GET /api/offices` | 모든 기기 | ✅ |
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ 재실은 시간표·근무 시간 자동 판정(10초마다)과 교사 수동 전환 |
@@ -94,7 +95,7 @@ flowchart LR
 | `GET /api/teacher/calls` | teacher | ✅ 대기 + 오늘 |
 | `POST /api/teacher/signal` | teacher_agent | ⏳ (M2) |
 | `GET·PUT /api/teacher/presence` | teacher | ✅ PRESENT/AWAY는 다음 교시 경계까지(`presence_expires_at`), AUTO는 시간표대로 |
-| `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해 금지로 바꾸면 대기 호출 종료 |
+| `PUT /api/teacher/call-mode` | teacher | ✅ FREE/DND. 방해금지로 바꾸면 대기 호출 종료 |
 | `PUT /api/teacher/note` | teacher | ✅ 상태 메시지 `{text, until?}`(30자, until은 24시간 안). 빈 text면 지움 |
 | `GET·PUT /api/teacher/call-rules` | teacher | ⏳ (M2) |
 | `GET /api/board/tts/calls/{id}` | board, office_monitor | ✅ `TTS_ENGINE=polly`일 때 안내 음성 mp3(자기 교무실 호출만, `no-store`). browser면 404 `tts_disabled`, Polly 실패면 503 `tts_failed` → 화면이 브라우저 음성으로 읽음 |

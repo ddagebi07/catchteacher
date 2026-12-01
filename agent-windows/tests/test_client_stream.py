@@ -100,10 +100,15 @@ def test_snapshot_and_call_updates():
 
 
 def test_mode_requests():
-    free = ViewState(True, "PRESENT", True)
+    free = ViewState(True, "PRESENT", "FREE", True)
+    dnd = ViewState(True, "PRESENT", "DND", False)
+    away = ViewState(True, "AWAY", "FREE", False)
     assert mode_requests("present", free) == [("presence", "PRESENT")]
-    assert mode_requests("away", free) == [("presence", "AWAY")]
-    assert mode_requests("auto", free) == [("presence", "AUTO")]
+    assert mode_requests("present", dnd) == [("presence", "PRESENT"), ("call_mode", "FREE")]
+    assert mode_requests("dnd", free) == [("call_mode", "DND")]
+    assert mode_requests("dnd", away) == [("presence", "PRESENT"), ("call_mode", "DND")]
+    assert mode_requests("away", dnd) == [("presence", "AWAY")]
+    assert mode_requests("auto", dnd) == [("presence", "AUTO"), ("call_mode", "SCHEDULE")]
 
 
 def test_waitlist_requests_and_204():
@@ -145,3 +150,34 @@ def test_respond_sends_minutes_only_for_later():
     api.respond("c1", "now", 15)  # 분은 '나중에'에서만 보낸다
     assert bodies == [{"action": "later", "minutes": 15}, {"action": "later"}, {"action": "now"}]
     api.close()
+
+
+def test_pair_by_name_sends_name_and_optional_teacher_id():
+    seen = []
+
+    def h(req: httpx.Request):
+        seen.append((str(req.url), json.loads(req.content)))
+        return httpx.Response(200, json={"device_kind": "teacher_agent", "token": "t" * 43})
+
+    api = ApiClient("https://x.kr", transport=transport(h))
+    assert api.pair_by_name(" 홍길동 ", "PC 1").token == "t" * 43
+    api.pair_by_name("홍길동", "PC 1", teacher_id=7)
+    assert seen[0] == ("https://x.kr/api/devices/pair-by-name", {"name": "홍길동", "label": "PC 1"})
+    assert seen[1][1]["teacher_id"] == 7
+
+
+def test_ambiguous_name_error_carries_choices():
+    choices = [{"teacher_id": 1, "name": "홍길동", "office": "교무실A"}, {"teacher_id": 2, "name": "홍길동", "office": "교무실B"}]
+
+    def h(req: httpx.Request):
+        return httpx.Response(409, json={"error": {"code": "ambiguous_name", "message": "여러 분", "choices": choices}})
+
+    with pytest.raises(ApiError) as e:
+        ApiClient("https://x.kr", transport=transport(h)).pair_by_name("홍길동", "PC")
+    assert e.value.code == "ambiguous_name" and e.value.extra["choices"] == choices
+
+
+def test_register_picks_name_or_code_by_hangul():
+    from catchteacher_agent.ui.pair_dialog import has_hangul
+
+    assert has_hangul("홍길동") and has_hangul("Kim 김") and not has_hangul("AB2C3D4E") and not has_hangul("ab2c-3d4e")

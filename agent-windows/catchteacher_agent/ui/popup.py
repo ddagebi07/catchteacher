@@ -28,7 +28,7 @@ from PySide6.QtGui import QPixmap
 TABS = ("상태", "호출", "설정")
 POPUP_W = 340
 POPUP_H = 420
-RESULT_LABEL = {"EXPIRED": "응답 없이 끝남", "CANCELLED": "학생이 취소", "UNAVAILABLE": "호출을 받지 못하고 끝남"}
+RESULT_LABEL = {"EXPIRED": "응답 없이 끝남", "CANCELLED": "학생이 취소", "UNAVAILABLE": "방해금지로 종료"}
 
 
 def selected_mode(st: ViewState) -> str | None:
@@ -36,7 +36,7 @@ def selected_mode(st: ViewState) -> str | None:
     if st.status == "AWAY":
         return "away"
     if st.status == "PRESENT":
-        return "present"
+        return "dnd" if st.call_mode == "DND" else "present"
     return None
 
 
@@ -128,7 +128,7 @@ class Popup(QWidget):
         self.mode_buttons: dict[str, QPushButton] = {}
         row = QHBoxLayout()
         row.setSpacing(6)
-        for key, text in (("present", "재실"), ("away", "부재")):
+        for key, text in (("present", "재실"), ("dnd", "방해금지"), ("away", "부재")):
             b = QPushButton(text)
             b.setProperty("mode", key)
             b.setCheckable(True)
@@ -176,7 +176,7 @@ class Popup(QWidget):
         self.sound_box = QCheckBox("호출 알림음")
         self.sound_box.toggled.connect(lambda on: self.actions["sound"](on))
         v.addWidget(self.sound_box)
-        self.autostart_box = QCheckBox("Windows 시작 시 자동 실행")
+        self.autostart_box = QCheckBox("컴퓨터를 켜면 자동으로 시작")
         self.autostart_box.toggled.connect(lambda on: self.actions["autostart"](on))
         v.addWidget(self.autostart_box)
         self.update_box = QCheckBox("새 버전이 나오면 알아서 업데이트")
@@ -189,6 +189,7 @@ class Popup(QWidget):
         self.update_btn = button("지금 확인", None, self.actions["update_now"])
         upd.addWidget(self.update_btn)
         v.addLayout(upd)
+        v.addWidget(button("사용 안내 보기", None, self.actions["guide"]))
         row = QHBoxLayout()
         sched = button("시간표 설정 열기")
         phone = button("휴대폰 등록")

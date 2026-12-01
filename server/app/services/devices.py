@@ -90,11 +90,16 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
         office = db.get(Office, row.office_id)
         if office is None or not office.active:
             return None
+    return _create_device(db, device_kind, row.teacher_id, row.office_id, label)
+
+
+def _create_device(db: Session, device_kind: str, teacher_id: int | None, office_id: int | None, label: str) -> Issued:
+    now = clock.now()
     if device_kind == "teacher_agent":
         # 기본안(질문 B10): 교사당 노트북 1대. 새로 등록하면 이전 것을 폐기한다.
         old = db.scalars(
             select(Device).where(
-                Device.teacher_id == row.teacher_id,
+                Device.teacher_id == teacher_id,
                 Device.kind == "teacher_agent",
                 Device.revoked_at.is_(None),
             )
@@ -106,8 +111,8 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
     dev = Device(
         kind=device_kind,
         token_hash=hash_secret(token),
-        teacher_id=row.teacher_id,
-        office_id=row.office_id,
+        teacher_id=teacher_id,
+        office_id=office_id,
         label=label.strip()[:100],
         created_at=now,
         last_seen_at=now,
@@ -117,6 +122,25 @@ def redeem_pair_code(db: Session, raw_code: str, client: str, label: str) -> Iss
     audit.record(db, "device.paired", f"device:{dev.id}", {"kind": device_kind}, actor_device_id=dev.id)
     log.info("기기 등록: kind=%s device=%s", device_kind, dev.id)
     return Issued(dev, token)
+
+
+def _name_key(name: str) -> str:
+    return "".join(name.split()).casefold()
+
+
+def pair_teacher_agent_by_name(db: Session, name: str, label: str, teacher_id: int | None) -> Issued:
+    """이름으로 교사 PC 등록(사용자 지시 2026-12-01). 명단에서 이름이 하나로 정해질 때만 등록한다."""
+    key = _name_key(name)
+    teachers = [t for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all() if _name_key(t.name) == key]
+    if teacher_id is not None:
+        teachers = [t for t in teachers if t.id == teacher_id]
+    if not teachers:
+        raise ApiError(404, "unknown_teacher", "명단에서 이 이름을 찾지 못했어요. 이름을 다시 확인해 주세요.")
+    if len(teachers) > 1:
+        offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
+        choices = [{"teacher_id": t.id, "name": t.name, "office": offices.get(t.office_id, "")} for t in teachers]
+        raise ApiError(409, "ambiguous_name", "같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.", extra={"choices": choices})
+    return _create_device(db, "teacher_agent", teachers[0].id, teachers[0].office_id, label)
 
 
 def validate_student_id(settings: Settings, student_id: str) -> str:

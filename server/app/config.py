@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     PHONE_CODE_TTL_MIN: int = 10
 
     # 속도 제한 (PLAN 4.4): 횟수 / 창(초)
+    # 교사 PC 앱 이름 등록(사용자 지시 2026-12-01: 내부 전용이라 유출 우려가 낮다). 끄면 등록 코드만 쓴다.
+    NAME_PAIRING: bool = True
     RL_PAIR_FAIL_PER_IP: int = 10
     RL_PAIR_FAIL_WINDOW_S: int = 600
     RL_STUDENT_REGISTER_PER_IP: int = 30

@@ -11,7 +11,7 @@ from catchteacher_agent.state import ViewState
 def make(qapp):
     b = DemoBackend()
     p = Popup(b, {"sound": lambda on: None, "autostart": lambda on: None, "quit": lambda: None, "unregister": lambda: None,
-                       "auto_update": lambda on: None, "update_now": lambda: None})
+                       "auto_update": lambda on: None, "update_now": lambda: None, "guide": lambda: None})
     b.changed.connect(p.render)
     b.busy.connect(p.set_busy)
     p.render(b.state)
@@ -29,14 +29,25 @@ def test_three_tabs_switch(qapp):
 def test_mode_change_waits_for_backend(qapp):
     b, p = make(qapp)
     assert p.mode_buttons["present"].isChecked()
-    assert "dnd" not in p.mode_buttons  # 방해 금지 상태는 없앴다(사용자 지시 2026-12-01)
-    p.mode_buttons["away"].click()
+    p.mode_buttons["dnd"].click()
     # 응답 전: 아직 재실이 눌린 상태, 버튼 잠김(PLAN 3.1.1)
-    assert p.mode_buttons["present"].isChecked() and not p.mode_buttons["away"].isChecked()
+    assert p.mode_buttons["present"].isChecked() and not p.mode_buttons["dnd"].isChecked()
     assert not p.mode_buttons["away"].isEnabled()
     QTest.qWait(RESPONSE_DELAY_MS + 100)
-    assert p.mode_buttons["away"].isChecked() and not p.mode_buttons["present"].isChecked()
-    assert b.state.status == "AWAY"
+    assert p.mode_buttons["dnd"].isChecked() and not p.mode_buttons["present"].isChecked()
+    assert b.state.call_mode == "DND"
+
+
+def test_dnd_closes_pending_calls(qapp):
+    b, p = make(qapp)
+    closed = []
+    b.closed.connect(closed.append)
+    b.create_test_call()
+    assert len(b.state.pending) == 1
+    b.set_mode("dnd")
+    QTest.qWait(RESPONSE_DELAY_MS + 100)
+    assert b.state.pending == [] and len(closed) == 1
+    assert b.state.missed[0].status == "UNAVAILABLE"
 
 
 def test_respond_removes_card(qapp):
@@ -50,7 +61,7 @@ def test_respond_removes_card(qapp):
 
 def test_selected_mode():
     assert selected_mode(ViewState(True, "IN_CLASS")) is None
-    assert selected_mode(ViewState(True, "AWAY")) == "away"
+    assert selected_mode(ViewState(True, "AWAY", "DND")) == "away"
 
 
 def test_class_notice_text_with_and_without_place():
@@ -161,3 +172,80 @@ def test_later_button_sends_chosen_minutes_and_remembers(qapp):
     assert not card.minutes.isEnabled() and not card.later_button.isEnabled()
     card.deleteLater()
     LaterPref.minutes, LaterPref.on_change = 5, None
+
+
+def test_guide_pages_and_buttons(qapp):
+    from catchteacher_agent.ui.guide import PAGES, GuideDialog
+
+    g = GuideDialog(first_run=True)
+    assert len(PAGES) == 5 and g.step.text() == "1 / 5" and g.prev.isHidden()
+    for _ in range(len(PAGES) - 1):
+        g.go(1)
+    assert g.next.text() == "시작하기" and not g.prev.isHidden()
+    all_text = " ".join(lb.text() for lb in g.findChildren(type(g.title)))
+    assert "^" in all_text and "끌어서" in all_text  # 숨겨진 아이콘 안내
+    g.go(-1)
+    assert g.next.text() == "다음"
+    g.go(1), g.go(1)
+    assert g.result() == g.DialogCode.Accepted
+    g.deleteLater()
+
+
+def test_guide_color_page_lists_three_colors(qapp):
+    from catchteacher_agent.ui.guide import GuideDialog
+
+    g = GuideDialog()
+    g.show_page(1)
+    texts = [lb.text() for lb in g.findChildren(type(g.title))]
+    assert any(t.startswith("파랑") for t in texts) and any(t.startswith("빨강") for t in texts) and any(t.startswith("회색") for t in texts)
+    g.deleteLater()
+
+
+def test_settings_has_guide_button(qapp):
+    from PySide6.QtWidgets import QPushButton
+
+    b, p = make(qapp)
+    assert any(x.text() == "사용 안내 보기" for x in p.findChildren(QPushButton))
+
+
+def test_ensure_autostart_registers_when_on_and_skips_when_off(qapp, monkeypatch, tmp_path):
+    from catchteacher_agent import app as app_mod, win_signals
+
+    calls = []
+    monkeypatch.setattr(win_signals, "autostart_supported", lambda: True)
+    monkeypatch.setattr(win_signals, "set_autostart", lambda on, exe: calls.append((on, exe)))
+    monkeypatch.setattr(app_mod.config, "app_dir", lambda: tmp_path)
+    t = app_mod.TrayApp(qapp, DemoBackend())
+    try:
+        calls.clear()
+        t.settings.autostart = True
+        t.ensure_autostart()
+        assert len(calls) == 1 and calls[0][0] is True
+        calls.clear()
+        t.set_autostart(False)  # 사용자가 끄면 기록하고, 다음부터 다시 켜지 않는다
+        assert calls[-1][0] is False and t.settings.autostart is False
+        calls.clear()
+        t.ensure_autostart()
+        assert calls == []
+    finally:
+        t.tray.hide()
+        t.ticker.stop()
+        t.popup.deleteLater()
+        t.alert.deleteLater()
+        t.notice.deleteLater()
+
+
+def test_pair_dialog_accepts_korean_name_or_code(qapp):
+    from catchteacher_agent.ui.pair_dialog import PairDialog
+
+    d = PairDialog("https://x.kr")
+    d.code.setText("홍")
+    d._on_edit("홍")
+    assert not d.ok.isEnabled()  # 한 글자는 이름으로 보지 않는다
+    d.code.setText("홍길동")
+    d._on_edit("홍길동")
+    assert d.ok.isEnabled() and d.code.text() == "홍길동"  # 한글은 그대로 둔다
+    d.code.setText("ab2c 3d4e")
+    d._on_edit("ab2c 3d4e")
+    assert d.code.text() == "AB2C3D4E" and d.ok.isEnabled()
+    d.deleteLater()

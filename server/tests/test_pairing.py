@@ -133,3 +133,66 @@ def test_new_agent_revokes_old_and_closes_its_stream(seeded, bare_client):
         loop.close()
     me = bare_client.get("/api/me", headers={"Authorization": f"Bearer {first}"})
     assert me.status_code == 401
+
+
+# ── 이름으로 PC 앱 등록(사용자 지시 2026-12-01) ─────────────────────────
+def _by_name(client, name, **kw):
+    return client.post("/api/devices/pair-by-name", json={"name": name, "label": "PC", **kw})
+
+
+def test_name_pairing_registers_teacher_agent(seeded, bare_client):
+    r = _by_name(bare_client, " 예시 교사1 ")  # 공백이 달라도 같은 이름으로 본다
+    assert r.status_code == 200, r.text
+    assert r.json()["device_kind"] == "teacher_agent" and r.json()["token"]
+    me = bare_client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['token']}"})
+    assert me.json()["teacher"]["name"] == "예시교사1"
+
+
+def test_name_pairing_replaces_previous_agent(seeded, bare_client):
+    first = _by_name(bare_client, "예시교사1").json()["token"]
+    _by_name(bare_client, "예시교사1")
+    assert bare_client.get("/api/me", headers={"Authorization": f"Bearer {first}"}).status_code == 401
+
+
+def test_name_pairing_unknown_name(seeded, bare_client):
+    r = _by_name(bare_client, "없는선생")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "unknown_teacher"
+
+
+def test_name_pairing_inactive_teacher_not_matched(seeded, bare_client):
+    t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
+    t.active = False
+    seeded.commit()
+    assert _by_name(bare_client, "예시교사1").status_code == 404
+
+
+def test_name_pairing_duplicate_names_need_choice(seeded, bare_client):
+    t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
+    other = seeded.scalars(select(Office).where(Office.name != "교무실A")).first()
+    twin = Teacher(office_id=other.id, name="예시교사1")
+    seeded.add(twin)
+    seeded.commit()
+    r = _by_name(bare_client, "예시교사1")
+    err = r.json()["error"]
+    assert r.status_code == 409 and err["code"] == "ambiguous_name"
+    assert {c["teacher_id"] for c in err["choices"]} == {t.id, twin.id}
+    assert {c["office"] for c in err["choices"]} == {"교무실A", other.name}
+    ok = _by_name(bare_client, "예시교사1", teacher_id=twin.id)
+    assert ok.status_code == 200
+    me = bare_client.get("/api/me", headers={"Authorization": f"Bearer {ok.json()['token']}"})
+    assert me.json()["office"]["name"] == other.name
+    # 이름과 맞지 않는 teacher_id는 받지 않는다
+    t2 = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사2"))
+    assert _by_name(bare_client, "예시교사1", teacher_id=t2.id).status_code == 404
+
+
+def test_name_pairing_failures_are_rate_limited(seeded, bare_client):
+    for _ in range(10):
+        assert _by_name(bare_client, "없는선생").status_code == 404
+    assert _by_name(bare_client, "예시교사1").status_code == 429
+
+
+def test_name_pairing_can_be_turned_off(seeded, bare_client, settings):
+    settings.NAME_PAIRING = False
+    r = _by_name(bare_client, "예시교사1")
+    assert r.status_code == 404

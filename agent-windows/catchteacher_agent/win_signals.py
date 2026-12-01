@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QAbstractNativeEventFilter
@@ -143,6 +145,53 @@ def set_autostart(enabled: bool, exe_path: str) -> None:
                 winreg.DeleteValue(k, RUN_VALUE)
             except FileNotFoundError:
                 pass
+
+
+LEGACY_MARKS = ("catchteacher", "teachercall", "선생님 호출")
+
+
+def is_legacy_entry(name: str, data: str) -> bool:
+    """옛 빌드가 남긴 시작 항목인가: 우리 이름이 아닌데 이 프로그램을 가리키는 것."""
+    if name == RUN_VALUE:
+        return False
+    text = f"{name} {data}".lower()
+    return any(m in text for m in LEGACY_MARKS)
+
+
+def cleanup_legacy_startup() -> list[str]:
+    """시작 때 두 번 뜨지 않도록 옛 시작 항목(다른 이름의 Run 값, 시작프로그램 폴더 바로 가기)을 지운다. 지운 것의 이름을 돌려준다."""
+    removed: list[str] = []
+    if not IS_WINDOWS:
+        return removed
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            names = []
+            i = 0
+            while True:
+                try:
+                    n, v, _t = winreg.EnumValue(k, i)
+                except OSError:
+                    break
+                i += 1
+                if is_legacy_entry(n, str(v)):
+                    names.append(n)
+            for n in names:
+                winreg.DeleteValue(k, n)
+                removed.append(f"Run:{n}")
+    except OSError:
+        pass
+    startup = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    if startup.is_dir():
+        for f in startup.glob("*.lnk"):
+            if is_legacy_entry(f.stem, ""):
+                try:
+                    f.unlink()
+                    removed.append(f"Startup:{f.name}")
+                except OSError:
+                    pass
+    return removed
 
 
 def play_wav(path: str) -> bool:
