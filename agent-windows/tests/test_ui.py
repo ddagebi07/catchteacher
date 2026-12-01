@@ -293,3 +293,47 @@ def test_decline_switches_status_to_dnd_in_demo(qapp):
     QTest.qWait(RESPONSE_DELAY_MS + 100)
     assert b.state.call_mode == "DND" and not b.state.callable
     assert p.mode_buttons["dnd"].isChecked()
+
+
+def test_lunch_ask_text_and_show_ms():
+    from datetime import datetime
+
+    from catchteacher_agent.ui.lunch import MAX_SHOW_MS, ask_text, show_ms
+
+    title, body = ask_text({"until": "13:40"})
+    assert title == "학생 호출을 허용하시겠어요?" and "13:40까지" in body
+    now = datetime(2027, 3, 8, 13, 10)
+    assert show_ms({"until": "13:40"}, now) == 30 * 60_000
+    assert show_ms({"until": "13:00"}, now) == 0
+    assert show_ms({}, now) == MAX_SHOW_MS
+
+
+def test_lunch_ask_buttons_answer(qapp):
+    from datetime import datetime
+
+    from catchteacher_agent.ui.lunch import LunchAskWindow
+
+    got = []
+    w = LunchAskWindow(got.append)
+    w.show_ask({"until": "13:40"}, datetime(2027, 3, 8, 13, 10))
+    w.show()
+    w.yes_btn.click()
+    assert got == [True] and not w.isVisible()
+    w.show()
+    w.no_btn.click()
+    assert got == [True, False] and not w.isVisible()
+    w.deleteLater()
+
+
+def test_server_backend_emits_lunch_ask_only_for_me(qapp):
+    from catchteacher_agent.server_backend import ServerBackend
+
+    b = ServerBackend("https://x.example", "tok", "예시")
+    b.teacher_id = 7
+    got = []
+    b.lunch_ask.connect(got.append)
+    b._on_event("lunch.ask", {"teacher_id": 8, "until": "13:40"})
+    b._on_event("lunch.ask", {"teacher_id": 7, "until": "13:40"})
+    assert len(got) == 1
+    b.stop()
+    b.deleteLater()

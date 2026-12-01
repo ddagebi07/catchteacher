@@ -19,6 +19,7 @@ from catchteacher_agent.state import ViewState, icon_spec, mask_student, status_
 from catchteacher_agent.ui.alert import AlertWindow
 from catchteacher_agent.ui.guide import GuideDialog
 from catchteacher_agent.ui.widgets import LaterPref
+from catchteacher_agent.ui.lunch import LunchAskWindow
 from catchteacher_agent.ui.notice import ClassNoticeWindow, notice_key
 from catchteacher_agent.ui.popup import Popup
 from catchteacher_agent.ui.style import stylesheet
@@ -63,6 +64,7 @@ class TrayApp:
         self.alert = AlertWindow(backend.respond, self.open_popup)
         self.notice = ClassNoticeWindow()
         self._notice_seen: set[tuple] = set()
+        self.lunch = LunchAskWindow(self.on_lunch_answer)
 
         self.tray = QSystemTrayIcon()
         self.tray.activated.connect(self._on_activated)
@@ -79,6 +81,7 @@ class TrayApp:
         backend.alert.connect(self.on_alert)
         backend.closed.connect(self.on_closed)
         backend.class_notice.connect(self.on_class_notice)
+        backend.lunch_ask.connect(self.on_lunch_ask)
         backend.busy.connect(self._busy)
         if hasattr(backend, "error"):
             backend.error.connect(self.on_error)
@@ -228,6 +231,21 @@ class TrayApp:
         self.notice.show()
         self._play()
 
+    # ── 점심 호출 허용 확인 ────────────────────
+    def on_lunch_ask(self, data: dict) -> None:
+        if self.backend.state.status == "PRESENT":
+            return  # 그 사이 직접 재실로 바꿨다
+        self.lunch.show_ask(data, datetime.now())
+        above = (self.alert.height() + 8 if self.alert.isVisible() else 0) + (self.notice.height() + 8 if self.notice.isVisible() else 0)
+        self._place_corner(self.lunch, above=above)
+        self.lunch.show()
+        self._play()
+
+    def on_lunch_answer(self, allow: bool) -> None:
+        log.info("점심 호출 허용 %s", "예" if allow else "아니요")
+        if allow:
+            self.backend.set_mode("present")  # 서버가 점심이 끝날 때까지 재실로 둔다. 판정은 서버
+
     def on_closed(self, call_id: str) -> None:
         if self.alert.call and self.alert.call.id == call_id:
             pending = [c for c in self.backend.state.pending if c.id != call_id]
@@ -356,6 +374,7 @@ class TrayApp:
         self.popup.hide()
         self.alert.hide()
         self.notice.hide()
+        self.lunch.hide()
         if self.guide is not None:
             self.guide.close()
         self.ticker.stop()

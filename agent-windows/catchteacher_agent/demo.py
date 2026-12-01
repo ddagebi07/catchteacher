@@ -28,6 +28,7 @@ class DemoBackend(QObject):
     alert = Signal(object)  # CallItem: PC 알림 1단계(PLAN 3.3)
     closed = Signal(str)  # call id
     class_notice = Signal(dict)  # 다음 교시 수업 알림(시험용)
+    lunch_ask = Signal(dict)  # 점심 호출 허용 확인(시험용)
     busy = Signal(bool)
 
     is_demo = True
@@ -110,6 +111,9 @@ class DemoBackend(QObject):
 
     def create_test_class_notice(self) -> None:
         self.class_notice.emit({"teacher_id": 1, "period_no": 4, "label": "2교시", "start": "10:00", "minutes": 3, "place": "2-3"})
+
+    def create_test_lunch_ask(self) -> None:
+        self.lunch_ask.emit({"teacher_id": 1, "until": "13:40"})
 
     def create_test_call(self) -> None:
         now = _now()

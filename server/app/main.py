@@ -32,7 +32,7 @@ _last_presence_refresh = float("-inf")
 def _tick(settings: Settings) -> None:
     global _last_presence_refresh
     from app.services import calls as call_service
-    from app.services import class_notice
+    from app.services import class_notice, lunch_ask
     from app.services import escalation
     from app.services import presence as presence_service
     from app.services import waitlist as waitlist_service
@@ -49,6 +49,7 @@ def _tick(settings: Settings) -> None:
             _last_presence_refresh = mono
             presence_service.refresh_all(db, settings)
             class_notice.notify_due(db, settings)
+            lunch_ask.ask_due(db, settings)
 
 
 async def _scheduler(stop: asyncio.Event, settings: Settings) -> None:

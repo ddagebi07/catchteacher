@@ -181,17 +181,12 @@ def _signal(now, *, age=5, idle=0, locked=False):
     return SimpleNamespace(received_at=now - timedelta(seconds=age), locked=locked, suspended=False, idle_seconds=idle)
 
 
-def test_lunch_return_detected_by_agent_activity(settings):
+def test_lunch_stays_away_even_with_pc_activity(settings):
+    """PC를 써도 자동 재실이 되지 않는다. 허용 여부는 lunch_ask가 물어 교사가 정한다."""
     now = datetime(2027, 3, 8, 13, 10, tzinfo=KST)
     ev = lambda sig: ps.evaluate(now, None, _lunch_ctx(), False, sig, settings)  # noqa: E731
-    # 점심 시작 뒤에 키보드·마우스를 썼다(10분 전이 마지막 사용) → 돌아옴
-    assert ev(_signal(now, idle=600)) == ("PRESENT", "agent")
-    # 마지막 사용이 점심 시작(12:50)보다 앞 → 자리를 비운 채
-    assert ev(_signal(now, idle=20 * 60 + 1)) == ("AWAY", "lunch")
-    # 화면 잠금 또는 신호 끊김은 돌아온 것이 아니다
+    assert ev(_signal(now, idle=10)) == ("AWAY", "lunch")
     assert ev(_signal(now, locked=True)) == ("AWAY", "lunch")
-    assert ev(_signal(now, age=91)) == ("AWAY", "lunch")
-    # 노트북 프로그램이 없으면 직접 누를 때까지 부재
     assert ev(None) == ("AWAY", "lunch")
 
 

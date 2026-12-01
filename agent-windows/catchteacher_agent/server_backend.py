@@ -53,6 +53,7 @@ class ServerBackend(QObject):
     alert = Signal(object)
     closed = Signal(str)
     class_notice = Signal(dict)  # 서버가 보낸 다음 교시 수업 알림
+    lunch_ask = Signal(dict)  # 점심에 PC를 5분 쓰면 서버가 보내는 호출 허용 확인
     busy = Signal(bool)
     error = Signal(str)
     unauthorized = Signal()
@@ -119,6 +120,10 @@ class ServerBackend(QObject):
             if data.get("teacher_id") == self.teacher_id:
                 log.info("수업 알림 %s교시", data.get("period_no"))
                 self.class_notice.emit(data)
+        elif name == "lunch.ask":
+            if data.get("teacher_id") == self.teacher_id:
+                log.info("점심 호출 허용 확인")
+                self.lunch_ask.emit(data)
         elif name == "call.closed":
             self._emit(apply_call(self.state, data))
             self.closed.emit(data["id"])
