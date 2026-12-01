@@ -3,7 +3,7 @@ import { useLive, type LiveEvent } from "../api/live";
 import { CATEGORY_LABEL } from "../api/types";
 import { ConnBanner, clockText, elapsed, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
-import { announce, announcementText, chime, hasKoreanVoice, onKoreanVoice, speak, ttsSupported, tryUnlock } from "../components/sound";
+import { announce, announcementText, chime, hasKoreanVoice, speak, ttsSupported, tryUnlock } from "../components/sound";
 import "./board.css";
 
 // 교무실 공용 화면(StanbyME 등, PLAN 6.0.1 /board): 표시 전용, 큰 글씨. 호출이 오면 크게 띄우고 알림음.
@@ -27,13 +27,15 @@ export function BoardPage() {
       announce(announcementText(e.data), serverTts.current ? `/board/tts/calls/${e.data.id}` : null);
     }
   }, []);
-  const [voice, setVoice] = useState<"ok" | "no_korean" | "unsupported" | null>(null);
+  const [voice, setVoice] = useState<"ok" | "unsupported" | null>(null);
   useEffect(() => {
     if (!ttsSupported()) setVoice("unsupported");
     else {
-      hasKoreanVoice().then((ok) => setVoice(ok ? "ok" : "no_korean"));
-      // 음성 목록이 늦게 오는 기기에서 잘못 띄운 안내를 거둔다
-      return onKoreanVoice(() => setVoice("ok"));
+      // 한국어 음성이 없어도 화면에는 알리지 않는다(직원이 걱정하지 않게, 사용자 지시 2026-12-01). 개발자 도구 콘솔에만 남긴다.
+      hasKoreanVoice().then((has) => {
+        setVoice("ok");
+        if (!has) console.info("[board] 이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있습니다. 서버 음성(TTS_ENGINE=polly)을 켜면 해결됩니다.");
+      });
     }
   }, []);
   const { snap, conn } = useLive(onEvent);
@@ -54,11 +56,6 @@ export function BoardPage() {
     <main className={`board-page${flash ? " flash" : ""}`}>
       <header className="board-head">
         <h1>{office?.name ?? "교무실"}</h1>
-        {voice === "no_korean" && !serverTts.current && (
-          <span className="badge warning board-voice-note" title="이 기기에는 한국어 음성이 없어 음성 안내가 어색할 수 있어요. 기기 설정에서 한국어 음성을 설치하거나, 서버 음성을 켜면 해결돼요.">
-            한국어 음성 없음
-          </span>
-        )}
         <div className="board-clock">{clockText(now)}</div>
       </header>
       <ConnBanner conn={conn} />
