@@ -136,3 +136,39 @@ def test_waitlist_changed_event_refetches_and_done_removes(qapp, monkeypatch):
     assert done == [5] and b.state.waitlist == ()
     b.stop()
     b.deleteLater()
+
+
+def test_later_button_sends_chosen_minutes_and_remembers(qapp):
+    from datetime import datetime, timedelta, timezone
+
+    from catchteacher_agent.state import CallItem
+    from catchteacher_agent.ui.widgets import CallCard, LaterPref
+
+    LaterPref.minutes, LaterPref.on_change = 5, None
+    saved, sent = [], []
+    LaterPref.on_change = saved.append
+    now = datetime.now(timezone.utc)
+    c = CallItem("c1", "10101", "question", "PENDING", now, now + timedelta(minutes=3))
+    card = CallCard(c, lambda *a: sent.append(a))
+    assert card.minutes.value() == 5 and card.minutes.suffix() == " 분 뒤"
+    card.later_button.click()
+    assert sent == [("c1", "later", 5)]
+    card.minutes.setValue(12)
+    card.later_button.click()
+    assert sent[-1] == ("c1", "later", 12) and saved == [12]
+    # 다음 카드는 마지막에 쓴 값으로 시작하고, 범위를 넘는 값은 맞춘다
+    other = CallCard(c, lambda *a: None)
+    assert other.minutes.value() == 12
+    other.deleteLater()
+    LaterPref.set(999)
+    assert LaterPref.minutes == 60
+    LaterPref.set(0)
+    assert LaterPref.minutes == 1
+    # 지금 나감·어려움은 분이 없다
+    card.buttons[0].click()
+    card.buttons[1].click()
+    assert sent[-2:] == [("c1", "now"), ("c1", "decline")]
+    card.set_busy(True)
+    assert not card.minutes.isEnabled() and not card.later_button.isEnabled()
+    card.deleteLater()
+    LaterPref.minutes, LaterPref.on_change = 5, None

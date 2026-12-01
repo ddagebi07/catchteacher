@@ -104,5 +104,8 @@ class ApiClient:
     def put_note(self, text: str) -> dict:
         return self._req("PUT", "/teacher/note", {"text": text})
 
-    def respond(self, call_id: str, action: str) -> dict:
-        return self._req("POST", f"/calls/{call_id}/respond", {"action": action})
+    def respond(self, call_id: str, action: str, minutes: int | None = None) -> dict:
+        body: dict = {"action": action}
+        if action == "later" and minutes is not None:
+            body["minutes"] = int(minutes)  # "N분 뒤 나가기". 서버가 받는 필드(없으면 5분)
+        return self._req("POST", f"/calls/{call_id}/respond", body)

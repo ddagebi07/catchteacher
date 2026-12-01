@@ -73,7 +73,7 @@ class DemoBackend(QObject):
     def set_note(self, text: str) -> None:
         self._later(lambda: setattr(self, "state", replace(self.state, note=text[:30])))
 
-    def respond(self, call_id: str, action: str) -> None:
+    def respond(self, call_id: str, action: str, minutes: int | None = None) -> None:
         status = {"now": "ACCEPTED_NOW", "later": "ACCEPTED_LATER", "decline": "DECLINED"}[action]
 
         def apply() -> None:
