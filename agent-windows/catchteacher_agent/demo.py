@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from catchteacher_agent.state import CallItem, ViewState
+from catchteacher_agent.state import CallItem, ViewState, WaitItem
 
 CALL_TTL = timedelta(seconds=60)  # 시험용으로 짧게(서버 기본값과 다름)
 RESPONSE_DELAY_MS = 250  # 서버 응답을 기다리는 동안 버튼을 잠그는 모습을 보려고
@@ -93,6 +93,19 @@ class DemoBackend(QObject):
         self.changed.emit(self.state)
 
     # ── 시험 도구 ─────────────────────────────
+    def waitlist_done(self, entry_id: int) -> None:
+        self.state = replace(self.state, waitlist=tuple(w for w in self.state.waitlist if w.id != entry_id))
+        self.changed.emit(self.state)
+
+    def refresh_waitlist(self) -> None:
+        pass
+
+    def create_test_waitlist(self) -> None:
+        n = max((w.id for w in self.state.waitlist), default=0) + 1
+        item = WaitItem(n, f"{random.randint(1, 3)}{random.randint(1, 9):02d}{random.randint(1, 30):02d}", "01012345678", _now())
+        self.state = replace(self.state, waitlist=(*self.state.waitlist, item))
+        self.changed.emit(self.state)
+
     def create_test_class_notice(self) -> None:
         self.class_notice.emit({"teacher_id": 1, "period_no": 4, "label": "2교시", "start": "10:00", "minutes": 3, "place": "2-3"})
 

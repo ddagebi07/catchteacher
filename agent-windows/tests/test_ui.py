@@ -97,3 +97,42 @@ def test_server_backend_emits_notice_only_for_me(qapp):
     assert len(got) == 1 and got[0]["place"] == "2-3"
     b.stop()
     b.deleteLater()
+
+
+def test_waitlist_rows_and_done(qapp):
+    b, p = make(qapp)
+    p.tab_buttons[1].click()
+    b.create_test_waitlist()
+    b.create_test_waitlist()
+    texts = [lb.text() for lb in p.findChildren(type(p.title))]
+    assert any("미리 줄선 학생 2명" in t for t in texts)
+    assert any("010-1234-5678" in t for t in texts)
+    b.waitlist_done(b.state.waitlist[0].id)
+    assert len(b.state.waitlist) == 1
+    assert any("미리 줄선 학생 1명" in lb.text() for lb in p.findChildren(type(p.title)))
+
+
+def test_waitlist_changed_event_refetches_and_done_removes(qapp, monkeypatch):
+    from catchteacher_agent.server_backend import ServerBackend
+
+    rows = [{"id": 5, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"}]
+    b = ServerBackend("https://x.example", "tok", "예시")
+    b.teacher_id = 7
+    monkeypatch.setattr(b.api, "waitlist", lambda: rows)
+    done = []
+    monkeypatch.setattr(b.api, "waitlist_done", lambda i: done.append(i))
+    b._on_event("waitlist.changed", {"teacher_id": 8, "count": 1})  # 남의 것은 무시
+    b._on_event("waitlist.changed", {"teacher_id": 7, "count": 1})
+    for _ in range(50):
+        QTest.qWait(20)
+        if b.state.waitlist:
+            break
+    assert [w.id for w in b.state.waitlist] == [5]
+    b.waitlist_done(5)
+    for _ in range(50):
+        QTest.qWait(20)
+        if not b.state.waitlist:
+            break
+    assert done == [5] and b.state.waitlist == ()
+    b.stop()
+    b.deleteLater()
