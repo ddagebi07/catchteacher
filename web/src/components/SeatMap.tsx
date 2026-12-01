@@ -43,6 +43,36 @@ function bestColumns(n: number, w: number, h: number) {
   return { cols: best, rows: Math.ceil(n / best) };
 }
 
+// 모든 선생님의 글자 크기를 같게(사용자 지시 2026-12-01): 가장 작은 상자에 들어가는 가장 큰 크기 하나를 이름에, 그 비율로 상태에 쓴다.
+const BADGE_RATIO = 0.68; // 상태 글자 / 이름 글자
+const STATUS_LONG = 10; // '재실 · 응답 어려움'(가장 긴 상태 글자 수)
+const STATUS_SPLIT = 6; // 두 줄로 나눴을 때 가장 긴 줄('응답 어려움')
+
+interface Fit {
+  fs: number;
+  oneLine: boolean;
+}
+
+/** 한 상자(안쪽 w×h px)에 이름 글자 nameLen개와 가장 긴 상태를 담을 때의 글자 크기. 상태를 한 줄로 두는 쪽과 두 줄로 나누는 쪽 중 큰 쪽. */
+function fitBox(w: number, h: number, nameLen: number): Fit {
+  const byName = w / (nameLen + 0.9);
+  const one = Math.min(byName, w / ((STATUS_LONG * 0.95 + 1.1) * BADGE_RATIO), (h - 6) / (1.1 + 1.25 * BADGE_RATIO));
+  const two = Math.min(byName, w / ((STATUS_SPLIT * 0.95 + 1.1) * BADGE_RATIO), (h - 8) / (1.1 + 2.5 * BADGE_RATIO));
+  return one >= two ? { fs: one, oneLine: true } : { fs: two, oneLine: false };
+}
+
+/** 모든 상자에 맞는 하나의 글자 크기와, 상자별 상태 줄 수. */
+function uniformFit(boxes: { id: number; w: number; h: number; nameLen: number }[]): { fs: number; oneLine: Map<number, boolean> } {
+  const oneLine = new Map<number, boolean>();
+  let fs = 72;
+  for (const b of boxes) {
+    const f = fitBox(Math.max(1, b.w), Math.max(1, b.h), b.nameLen);
+    oneLine.set(b.id, f.oneLine);
+    fs = Math.min(fs, f.fs);
+  }
+  return { fs: Math.max(9, Math.floor(fs * 10) / 10), oneLine };
+}
+
 /**
  * 교무실 자리 배치도. 부모(세로 flex)가 준 공간에 스크롤 없이 한 번에 맞춰 그린다.
  * 좌표는 0~1000 단위라 화면 크기에 비례하고, 글자 크기도 배치도 폭(--u)에 비례한다.
@@ -73,17 +103,19 @@ export function SeatMap({
     const cellW = box.w / cols;
     // 칸 크기에 맞춘 글자 단위(배치도의 --u와 같은 뜻: 1000단위 폭 기준 1단위의 px)
     const u = Math.min(cellW / 100, cellH / 60);
+    const gridFit = uniformFit(teachers.map((t) => ({ id: t.id, w: cellW - 8 - 4, h: cellH - 8 - 4, nameLen: tName(t.name).length })));
     const style = {
       gridTemplateColumns: `repeat(${cols}, 1fr)`,
       gridTemplateRows: `repeat(${rows}, 1fr)`,
       "--u": `${u}px`,
+      "--fs": `${gridFit.fs}px`,
     } as CSSProperties;
     return (
       <div ref={box.ref} className="seat-fit">
         {ready && (
           <div className={`seat-grid${big ? " big" : ""}`} style={style}>
             {teachers.map((t) => (
-              <TeacherBox key={t.id} t={t} onPick={onPick} big={big} fill />
+              <TeacherBox key={t.id} t={t} onPick={onPick} big={big} fill oneLine={gridFit.oneLine.get(t.id)} />
             ))}
             {teachers.length === 0 && <p className="muted">등록된 선생님이 없습니다.</p>}
           </div>
@@ -110,7 +142,15 @@ export function SeatMap({
   const h = w / aspect;
   // 글자 단위: 가로·세로 중 덜 늘어난 쪽에 맞춘다
   const u = Math.min(w / bw, (h * ASPECT) / bh);
-  const canvasStyle = { width: `${w}px`, height: `${h}px`, "--u": `${u}px` } as CSSProperties;
+  // 상자 안쪽 크기(칸 여백 2.5u×2, 상자 안 여백 4px×2를 뺀다)로 모두에 맞는 글자 크기를 한 번에 정한다.
+  const fit = uniformFit(
+    seats.flatMap((s) => {
+      const t = s.teacher_id != null ? byId.get(s.teacher_id) : undefined;
+      if (!t) return [];
+      return [{ id: t.id, w: (s.w / bw) * w - 5 * u - 8, h: (s.h / bh) * h - 5 * u - 8, nameLen: tName(t.name).length }];
+    }),
+  );
+  const canvasStyle = { width: `${w}px`, height: `${h}px`, "--u": `${u}px`, "--fs": `${fit.fs}px` } as CSSProperties;
   const pos = (s: Seat) => ({
     left: `${((s.x - x0) / bw) * 100}%`,
     top: `${((s.y - y0) / bh) * 100}%`,
@@ -133,7 +173,7 @@ export function SeatMap({
             }
             return (
               <div key={s.id ?? i} className={`seat-slot rot-${s.rot ?? 0}`} style={style}>
-                <TeacherBox t={t} onPick={onPick} big={big} fill />
+                <TeacherBox t={t} onPick={onPick} big={big} fill oneLine={fit.oneLine.get(t.id)} />
                 <span className="seat-chair" aria-hidden />
               </div>
             );
@@ -149,22 +189,25 @@ function TeacherBox({
   onPick,
   big,
   fill,
+  oneLine,
 }: {
   t: TeacherStatus;
   onPick?: (t: TeacherStatus) => void;
   big?: boolean;
   fill?: boolean;
+  oneLine?: boolean;
 }) {
   const v = statusView(t);
   const cls = `seat teacher tone-${v.tone}${fill ? " fill" : ""}${big ? " big" : ""}`;
   // 글자는 상자 크기에 맞춰 줄어든다(--n: 글자 수 기준 폭). '재실 · 응답 어려움'은 두 줄로 나눠 잘리지 않게 한다.
   const name = tName(t.name);
-  const lines = v.text.split(" · ");
+  // 글자 크기는 배치도 전체가 같고(--fs), 상자가 넓으면 상태를 한 줄로, 좁으면 두 줄로 나눈다.
+  const lines = oneLine ? [v.text] : v.text.split(" · ");
   const body = (
     <>
-      <span className="seat-name" style={{ "--n": name.length + 0.9 } as CSSProperties}>{name}</span>
+      <span className="seat-name">{name}</span>
       {lines.map((l) => (
-        <span key={l} className={`badge ${v.tone}`} style={{ "--n": l.length * 0.95 + 1.1 } as CSSProperties}>{l}</span>
+        <span key={l} className={`badge ${v.tone}`}>{l}</span>
       ))}
       {t.note && <span className="seat-note">{t.note}</span>}
     </>
