@@ -21,7 +21,7 @@ from app import clock
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Device, Teacher
+from app.models import Device, School, Teacher
 from app.security import hash_secret
 
 COOKIE_NAME = "__Host-device"
@@ -52,6 +52,11 @@ class Auth:
     @property
     def kind(self) -> str:
         return self.device.kind
+
+    @property
+    def school_id(self) -> int:
+        """이 기기의 학교(T1). 모든 조회·변경은 이 학교 안에서만 한다."""
+        return self.device.school_id
 
 
 def client_ip(request: Request, settings: Settings) -> str:
@@ -107,6 +112,9 @@ def lookup_device(db: Session, token: str) -> Device | None:
         return None
     if dev.expires_at is not None and dev.expires_at <= now:
         return None
+    school = db.get(School, dev.school_id)
+    if school is None or not school.active:  # 서버 운영자가 끈 학교의 기기(T1)
+        return None
     return dev
 
 
@@ -154,8 +162,21 @@ def can_admin(db: Session, device: Device) -> bool:
         return True
     if device.kind in ADMIN_TEACHER_KINDS and device.teacher_id is not None:
         t = db.get(Teacher, device.teacher_id)
-        return bool(t and t.active and t.is_admin)
+        return bool(t and t.active and t.is_admin and t.school_id == device.school_id)
     return False
+
+
+def require_operator() -> Callable[..., Auth]:
+    """서버 운영자 기기(학교 추가). 관리자 기기 중 서버에서 `teachercall operator`로 정한 것만."""
+
+    def dep(auth: Auth | None = Depends(optional_auth)) -> Auth:
+        if auth is None:
+            raise ApiError(401, "unauthorized", "등록된 기기가 아닙니다. 다시 등록해 주세요.")
+        if auth.kind not in ADMIN_KINDS or not auth.device.operator:
+            raise ApiError(403, "forbidden", "서버 운영자 기기만 할 수 있습니다.")
+        return auth
+
+    return dep
 
 
 def require_admin() -> Callable[..., Auth]:

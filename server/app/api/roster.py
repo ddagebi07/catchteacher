@@ -21,7 +21,7 @@ from app.errors import ApiError
 from app.config import Settings, get_settings
 from app.models import Office, Period, Seat, Teacher, TeacherAbsence
 from app.schemas import Strict
-from app.services import audit, events
+from app.services import audit, events, tenancy
 from app.services import presence as presence_service
 
 router = APIRouter(prefix="/admin", tags=["명단(관리자)"])
@@ -98,19 +98,22 @@ def _clean(name: str) -> str:
     return n
 
 
-def roster(db: Session) -> RosterOut:
+def roster(db: Session, sid: int) -> RosterOut:
+    """이 학교의 명단(T1)."""
     counts = dict(
         db.execute(
-            select(Teacher.office_id, func.count()).where(Teacher.active.is_(True)).group_by(Teacher.office_id)
+            select(Teacher.office_id, func.count()).where(Teacher.school_id == sid, Teacher.active.is_(True))
+            .group_by(Teacher.office_id)
         ).all()
     )
-    offices = db.scalars(select(Office).order_by(Office.active.desc(), Office.name)).all()
-    teachers = db.scalars(select(Teacher).order_by(Teacher.active.desc(), Teacher.name)).all()
+    offices = db.scalars(select(Office).where(Office.school_id == sid).order_by(Office.active.desc(), Office.name)).all()
+    teachers = db.scalars(select(Teacher).where(Teacher.school_id == sid).order_by(Teacher.active.desc(), Teacher.name)).all()
+    ids = [t.id for t in teachers]
     absences: dict[int, list[AbsenceItem]] = {}
-    for a in db.scalars(select(TeacherAbsence).order_by(TeacherAbsence.weekday)).all():
+    for a in db.scalars(select(TeacherAbsence).where(TeacherAbsence.teacher_id.in_(ids)).order_by(TeacherAbsence.weekday)).all():
         absences.setdefault(a.teacher_id, []).append(AbsenceItem(weekday=a.weekday, from_period_no=a.from_period_no))
     periods = db.scalars(
-        select(Period).where(Period.weekday <= 5, Period.kind.in_(("class", "lunch", "after")))
+        select(Period).where(Period.school_id == sid, Period.weekday <= 5, Period.kind.in_(("class", "lunch", "after")))
         .order_by(Period.weekday, Period.start_time)
     ).all()
     return RosterOut(
@@ -122,27 +125,24 @@ def roster(db: Session) -> RosterOut:
     )
 
 
-def _changed(db: Session) -> None:
-    queue_event(db, "roster.changed", {}, events.everyone)
+def _changed(db: Session, sid: int) -> None:
+    queue_event(db, "roster.changed", {}, events.school(sid))
 
 
-def _office_or_404(db: Session, office_id: int) -> Office:
-    o = db.get(Office, office_id)
-    if o is None:
-        raise ApiError(404, "not_found", "교무실을 찾을 수 없습니다.")
-    return o
+def _office_or_404(db: Session, sid: int, office_id: int) -> Office:
+    return tenancy.need_office(db, sid, office_id)
 
 
-def _unique_office_name(db: Session, name: str, except_id: int | None = None) -> None:
-    q = select(Office.id).where(Office.name == name)
+def _unique_office_name(db: Session, sid: int, name: str, except_id: int | None = None) -> None:
+    q = select(Office.id).where(Office.school_id == sid, Office.name == name)
     if except_id is not None:
         q = q.where(Office.id != except_id)
     if db.scalar(q) is not None:
         raise ApiError(409, "duplicate_name", f"'{name}' 교무실이 이미 있습니다.")
 
 
-def _unique_teacher_name(db: Session, name: str, except_id: int | None = None) -> None:
-    q = select(Teacher.id).where(Teacher.name == name, Teacher.active.is_(True))
+def _unique_teacher_name(db: Session, sid: int, name: str, except_id: int | None = None) -> None:
+    q = select(Teacher.id).where(Teacher.school_id == sid, Teacher.name == name, Teacher.active.is_(True))
     if except_id is not None:
         q = q.where(Teacher.id != except_id)
     if db.scalar(q) is not None:
@@ -156,7 +156,7 @@ def set_timetable_name(db: Session, t: Teacher, alias: str | None) -> None:
         a = None
     if a is not None:
         other = db.scalar(select(Teacher).where(
-            Teacher.id != t.id, (Teacher.timetable_name == a) | ((Teacher.name == a) & Teacher.active.is_(True))))
+            Teacher.school_id == t.school_id, Teacher.id != t.id, (Teacher.timetable_name == a) | ((Teacher.name == a) & Teacher.active.is_(True))))
         if other is not None:
             raise ApiError(409, "duplicate_name", f"'{a}'은(는) 이미 {other.name} 선생님의 이름이나 시간표 이름입니다.")
     t.timetable_name = a
@@ -166,34 +166,36 @@ def _remove_from_layout(db: Session, teacher: Teacher, office_id: int) -> None:
     res = db.execute(delete(Seat).where(Seat.teacher_id == teacher.id))
     if res.rowcount:
         db.flush()
-        queue_event(db, "layout.changed", layout_of(db, office_id).model_dump(), events.everyone)
+        queue_event(db, "layout.changed", layout_of(db, office_id).model_dump(), events.school(teacher.school_id))
 
 
 @router.get("/roster", response_model=RosterOut, summary="교무실·선생님 명단(꺼진 것 포함)")
-def get_roster(_: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
-    return roster(db)
+def get_roster(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    return roster(db, auth.school_id)
 
 
 @router.post("/offices", response_model=RosterOut, status_code=201, summary="교무실 추가")
 def add_office(body: OfficeCreate, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    sid = auth.school_id
     name = _clean(body.name)
-    _unique_office_name(db, name)
-    o = Office(name=name, active=True)
+    _unique_office_name(db, sid, name)
+    o = Office(school_id=sid, name=name, active=True)
     db.add(o)
     db.flush()
     audit.record(db, "office.added", f"office:{o.id}", None, auth.device.id)
-    _changed(db)
-    return roster(db)
+    _changed(db, auth.school_id)
+    return roster(db, auth.school_id)
 
 
 @router.patch("/offices/{office_id}", response_model=RosterOut, summary="교무실 이름 바꾸기·끄기·켜기")
 def patch_office(
     office_id: int, body: OfficePatch, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
 ) -> RosterOut:
-    o = _office_or_404(db, office_id)
+    sid = auth.school_id
+    o = _office_or_404(db, sid, office_id)
     if body.name is not None:
         name = _clean(body.name)
-        _unique_office_name(db, name, office_id)
+        _unique_office_name(db, sid, name, office_id)
         o.name = name
     if body.active is False and o.active:
         n = db.scalar(select(func.count()).select_from(Teacher).where(
@@ -207,40 +209,40 @@ def patch_office(
     db.flush()
     audit.record(db, "office.changed", f"office:{o.id}", body.model_dump(exclude_none=True, exclude={"name"}),
                  auth.device.id)
-    _changed(db)
-    return roster(db)
+    _changed(db, auth.school_id)
+    return roster(db, auth.school_id)
 
 
 @router.post("/teachers", response_model=RosterOut, status_code=201, summary="선생님 추가")
 def add_teacher(body: TeacherCreate, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> RosterOut:
+    sid = auth.school_id
     name = _clean(body.name)
-    o = _office_or_404(db, body.office_id)
+    o = _office_or_404(db, sid, body.office_id)
     if not o.active:
         raise ApiError(409, "office_inactive", "꺼진 교무실에는 선생님을 넣을 수 없습니다.")
-    _unique_teacher_name(db, name)
-    t = Teacher(name=name, office_id=o.id, active=True)
+    _unique_teacher_name(db, sid, name)
+    t = Teacher(school_id=sid, name=name, office_id=o.id, active=True)
     db.add(t)
     db.flush()
     audit.record(db, "teacher.added", f"teacher:{t.id}", {"office_id": o.id}, auth.device.id)
-    _changed(db)
-    return roster(db)
+    _changed(db, auth.school_id)
+    return roster(db, auth.school_id)
 
 
 @router.patch("/teachers/{teacher_id}", response_model=RosterOut, summary="선생님 이름·교무실 바꾸기, 끄기·켜기")
 def patch_teacher(
     teacher_id: int, body: TeacherPatch, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
 ) -> RosterOut:
-    t = db.get(Teacher, teacher_id)
-    if t is None:
-        raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    sid = auth.school_id
+    t = tenancy.need_teacher(db, sid, teacher_id)
     old_office = t.office_id
     will_be_active = t.active if body.active is None else body.active
     if body.name is not None:
         t.name = _clean(body.name)
     if will_be_active:
-        _unique_teacher_name(db, t.name, t.id)
+        _unique_teacher_name(db, sid, t.name, t.id)
     if body.office_id is not None and body.office_id != t.office_id:
-        o = _office_or_404(db, body.office_id)
+        o = _office_or_404(db, sid, body.office_id)
         if not o.active:
             raise ApiError(409, "office_inactive", "꺼진 교무실로는 옮길 수 없습니다.")
         t.office_id = o.id
@@ -256,8 +258,8 @@ def patch_teacher(
         presence_service._close_pending_as_unavailable(db, t)
     audit.record(db, "teacher.changed", f"teacher:{t.id}", body.model_dump(exclude_none=True, exclude={"name", "timetable_name"}),
                  auth.device.id)
-    _changed(db)
-    return roster(db)
+    _changed(db, auth.school_id)
+    return roster(db, auth.school_id)
 
 
 @router.put("/teachers/{teacher_id}/absences", response_model=RosterOut, summary="요일별 결근 설정(그 시간에는 부재중)")
@@ -268,14 +270,14 @@ def put_absences(
     db: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> RosterOut:
-    t = db.get(Teacher, teacher_id)
-    if t is None:
-        raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
+    sid = auth.school_id
+    t = tenancy.need_teacher(db, sid, teacher_id)
     if len({a.weekday for a in body}) != len(body):
         raise ApiError(400, "invalid_request", "같은 요일은 한 번만 적을 수 있습니다.")
     for a in body:
         if a.from_period_no is not None and db.scalar(
-            select(Period.id).where(Period.weekday == a.weekday, Period.period_no == a.from_period_no)
+            select(Period.id).where(Period.school_id == sid, Period.weekday == a.weekday,
+                                    Period.period_no == a.from_period_no)
         ) is None:
             raise ApiError(400, "invalid_request", "그 요일에 없는 교시입니다.")
     db.execute(delete(TeacherAbsence).where(TeacherAbsence.teacher_id == t.id))
@@ -285,5 +287,5 @@ def put_absences(
     if t.active:
         presence_service.recompute(db, t, settings)
     audit.record(db, "teacher.absences", f"teacher:{t.id}", {"count": len(body)}, auth.device.id)
-    _changed(db)
-    return roster(db)
+    _changed(db, auth.school_id)
+    return roster(db, auth.school_id)

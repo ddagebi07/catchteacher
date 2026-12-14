@@ -8,6 +8,10 @@
     python -m app.cli devices list|revoke ID
     python -m app.cli student block|unblock 학번
     python -m app.cli purge --before 2027-02-28 [--dry-run]
+    python -m app.cli schools list|add "학교 이름"       (한 서버에 여러 학교, T1)
+    python -m app.cli operator grant|revoke 기기ID       (학교를 추가할 수 있는 관리자 기기)
+
+학교가 둘 이상이면 import, pair-code, devices, student에 --school 학교ID를 붙인다(하나면 생략).
 """
 
 from __future__ import annotations
@@ -23,9 +27,10 @@ from app import clock
 from app.config import get_settings
 from app.db import session_scope
 from app.importer import IMPORTERS, ImportError_, run_import
-from app.models import Appointment, AuditLog, Call, Delivery, Device, Office, Teacher
+from app.errors import ApiError
+from app.models import Appointment, AuditLog, Call, Delivery, Device, Office, School, StudentBlock, Teacher
 from app.security import format_pair_code, mask_student_id
-from app.services import audit
+from app.services import audit, tenancy
 from app.services.devices import ensure_student, issue_pair_code, revoke_device, validate_student_id
 
 DEVICE_CODE_KINDS = {"monitor": "office_monitor", "kiosk": "kiosk", "board": "board"}
@@ -44,10 +49,23 @@ def cmd_init_db(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _school(db, args: argparse.Namespace) -> int | None:
+    """--school이 없으면 운영 중인 학교가 하나일 때 그 학교."""
+    try:
+        return tenancy.pick_school(db, args.school)
+    except ApiError:
+        names = ", ".join(f"{s.id}={s.name or '(이름 없음)'}" for s in db.scalars(select(School).order_by(School.id)))
+        print(f"--school 학교ID를 붙여 주세요. 학교: {names}", file=sys.stderr)
+        return None
+
+
 def cmd_import(args: argparse.Namespace) -> int:
     try:
         with session_scope() as db:
-            plan = run_import(db, args.kind, args.file, args.dry_run)
+            sid = _school(db, args)
+            if sid is None:
+                return 1
+            plan = run_import(db, args.kind, args.file, args.dry_run, sid)
             for line in plan.lines():
                 print(line)
             if args.dry_run:
@@ -69,24 +87,29 @@ def cmd_import(args: argparse.Namespace) -> int:
 def cmd_pair_code(args: argparse.Namespace) -> int:
     settings = get_settings()
     with session_scope() as db:
+        sid = _school(db, args)
+        if sid is None:
+            return 1
         if args.target == "admin":
             # 관리자(자리 배치 편집) 기기. 이름은 기기 이름표로만 쓴다.
-            code, row = issue_pair_code(db, "admin", ttl=timedelta(hours=settings.PAIR_CODE_TTL_H))
+            code, row = issue_pair_code(db, "admin", school_id=sid, ttl=timedelta(hours=settings.PAIR_CODE_TTL_H))
         elif args.target == "teacher":
-            teachers = db.scalars(select(Teacher).where(Teacher.name == args.name, Teacher.active.is_(True))).all()
+            teachers = db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.name == args.name,
+                                                        Teacher.active.is_(True))).all()
             if len(teachers) != 1:
                 print(f"활성 교사 '{args.name}'을(를) 하나로 찾지 못했습니다({len(teachers)}명).", file=sys.stderr)
                 return 1
             code, row = issue_pair_code(
-                db, "teacher", teacher_id=teachers[0].id, ttl=timedelta(hours=settings.PAIR_CODE_TTL_H)
+                db, "teacher", school_id=sid, teacher_id=teachers[0].id, ttl=timedelta(hours=settings.PAIR_CODE_TTL_H)
             )
         else:
-            office = db.scalar(select(Office).where(Office.name == args.name, Office.active.is_(True)))
+            office = db.scalar(select(Office).where(Office.school_id == sid, Office.name == args.name,
+                                                    Office.active.is_(True)))
             if office is None:
                 print(f"활성 교무실 '{args.name}'이(가) 없습니다.", file=sys.stderr)
                 return 1
             code, row = issue_pair_code(
-                db, DEVICE_CODE_KINDS[args.target], office_id=office.id,
+                db, DEVICE_CODE_KINDS[args.target], school_id=sid, office_id=office.id,
                 ttl=timedelta(hours=settings.PAIR_CODE_TTL_H),
             )
         audit.record(db, "pair_code.issued", args.target, {"kind": row.kind})
@@ -99,15 +122,20 @@ def cmd_pair_code(args: argparse.Namespace) -> int:
 def cmd_devices(args: argparse.Namespace) -> int:
     with session_scope() as db:
         if args.action == "list":
+            sid = _school(db, args)
+            if sid is None:
+                return 1
             teachers = {t.id: t.name for t in db.scalars(select(Teacher)).all()}
             offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
-            rows = db.scalars(select(Device).order_by(Device.id)).all()
+            rows = db.scalars(select(Device).where(Device.school_id == sid).order_by(Device.id)).all()
             print(f"{'ID':>4}  {'종류':<15} {'대상':<14} {'이름표':<14} {'마지막 접속':<17} 상태")
             for d in rows:
                 owner = (teachers.get(d.teacher_id or -1) or offices.get(d.office_id or -1)
                          or mask_student_id(d.student_id))
                 seen = d.last_seen_at.astimezone(clock.TZ).strftime("%Y-%m-%d %H:%M") if d.last_seen_at else "-"
                 state = "폐기" if d.revoked_at else ("만료" if d.expires_at and d.expires_at <= clock.now() else "사용")
+                if d.operator:
+                    state += ", 서버 운영자"
                 print(f"{d.id:>4}  {d.kind:<15} {owner:<14} {d.label[:14]:<14} {seen:<17} {state}")
             return 0
         if args.id is None:
@@ -132,9 +160,16 @@ def cmd_student(args: argparse.Namespace) -> int:
         print(e.message, file=sys.stderr)
         return 1
     with session_scope() as db:
-        st = ensure_student(db, sid)
-        st.blocked = args.action == "block"
-        audit.record(db, f"student.{args.action}", f"student:{sid}", {"student_id": sid})
+        school = _school(db, args)
+        if school is None:
+            return 1
+        ensure_student(db, sid)
+        block = db.get(StudentBlock, (school, sid))
+        if args.action == "block" and block is None:
+            db.add(StudentBlock(school_id=school, student_id=sid, created_at=clock.now()))
+        elif args.action == "unblock" and block is not None:
+            db.delete(block)
+        audit.record(db, f"student.{args.action}", f"student:{sid}", {"student_id": sid, "school_id": school})
     print(f"학번 {mask_student_id(sid)}: {'차단' if args.action == 'block' else '차단 해제'}")
     return 0
 
@@ -169,31 +204,74 @@ def cmd_purge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_schools(args: argparse.Namespace) -> int:
+    with session_scope() as db:
+        if args.action == "add":
+            name = " ".join(args.name.split())
+            if not name:
+                print("학교 이름을 적어 주세요.", file=sys.stderr)
+                return 1
+            school = School(name=name, active=True)
+            db.add(school)
+            db.flush()
+            audit.record(db, "school.added", f"school:{school.id}", None)
+            print(f"학교 {school.id} '{name}' 추가. 관리자 기기 코드: teachercall pair-code admin --school {school.id}")
+            return 0
+        for s in db.scalars(select(School).order_by(School.id)):
+            n = db.scalar(select(func.count()).select_from(Teacher).where(Teacher.school_id == s.id, Teacher.active.is_(True)))
+            print(f"{s.id:>3}  {s.name or '(이름 없음)'}  선생님 {n}명{'' if s.active else '  (꺼짐)'}")
+    return 0
+
+
+def cmd_operator(args: argparse.Namespace) -> int:
+    with session_scope() as db:
+        dev = db.get(Device, args.id)
+        if dev is None or dev.kind != "admin" or dev.revoked_at is not None:
+            print("사용 중인 관리자 기기 ID를 적어 주세요(devices list).", file=sys.stderr)
+            return 1
+        dev.operator = args.action == "grant"
+        audit.record(db, f"operator.{args.action}", f"device:{dev.id}", None)
+        print(f"기기 {dev.id}: 서버 운영자 {'지정' if dev.operator else '해제'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.cli", description="교사 호출 관리 도구")
     sub = p.add_subparsers(dest="cmd", required=True)
+    school_opt = argparse.ArgumentParser(add_help=False)
+    school_opt.add_argument("--school", type=int, default=None, help="학교 ID(학교가 둘 이상일 때)")
     sub.add_parser("init-db", help="DB 만들기·마이그레이션").set_defaults(func=cmd_init_db)
 
-    imp = sub.add_parser("import", help="CSV 가져오기")
+    imp = sub.add_parser("import", help="CSV 가져오기", parents=[school_opt])
     imp.add_argument("kind", choices=list(IMPORTERS))
     imp.add_argument("file", type=Path)
     imp.add_argument("--dry-run", action="store_true")
     imp.set_defaults(func=cmd_import)
 
-    pc = sub.add_parser("pair-code", help="1회용 기기 등록 코드(24시간)")
+    pc = sub.add_parser("pair-code", help="1회용 기기 등록 코드(24시간)", parents=[school_opt])
     pc.add_argument("target", choices=["teacher", "admin", *DEVICE_CODE_KINDS])
     pc.add_argument("name", nargs="?", default="", help="교사 이름 또는 교무실 이름(admin은 생략)")
     pc.set_defaults(func=cmd_pair_code)
 
-    dv = sub.add_parser("devices", help="기기 목록·폐기")
+    dv = sub.add_parser("devices", help="기기 목록·폐기", parents=[school_opt])
     dv.add_argument("action", choices=["list", "revoke"])
     dv.add_argument("id", nargs="?", type=int)
     dv.set_defaults(func=cmd_devices)
 
-    stu = sub.add_parser("student", help="학번 차단·해제")
+    stu = sub.add_parser("student", help="학번 차단·해제", parents=[school_opt])
     stu.add_argument("action", choices=["block", "unblock"])
     stu.add_argument("student_id")
     stu.set_defaults(func=cmd_student)
+
+    sc = sub.add_parser("schools", help="학교 목록·추가(한 서버에 여러 학교)")
+    sc.add_argument("action", choices=["list", "add"])
+    sc.add_argument("name", nargs="?", default="")
+    sc.set_defaults(func=cmd_schools)
+
+    op_ = sub.add_parser("operator", help="서버 운영자 기기 지정·해제(학교 추가 화면)")
+    op_.add_argument("action", choices=["grant", "revoke"])
+    op_.add_argument("id", type=int)
+    op_.set_defaults(func=cmd_operator)
 
     pg = sub.add_parser("purge", help="오래된 호출·전달·예약·감사 기록 삭제")
     pg.add_argument("--before", required=True)

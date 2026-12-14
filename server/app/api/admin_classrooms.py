@@ -17,7 +17,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ApiError
 from app import clock
-from app.models import CallPlace, Classroom, LessonPlace, Teacher
+from app.models import CallPlace, Classroom, LessonPlace
 from app.schemas import Strict
 from app.services import audit, neis, site, tenancy
 
@@ -62,14 +62,14 @@ def get_classrooms(auth: Auth = Depends(ADMIN), db: Session = Depends(get_sessio
 
 @router.put("/classrooms", summary="학급 저장(목록에 없는 학급은 끔, 지우지 않음)")
 def put_classrooms(body: ClassroomsIn, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[dict]:
+    sid = _sid(db, auth)
     seen: set[tuple[int, int]] = set()
     for c in body.classrooms:
         if (c.grade, c.class_no) in seen:
             raise ApiError(400, "duplicate_classroom", f"{c.grade}학년 {c.class_no}반이 두 번 있습니다.")
         seen.add((c.grade, c.class_no))
-        if c.homeroom_teacher_id is not None and db.get(Teacher, c.homeroom_teacher_id) is None:
+        if c.homeroom_teacher_id is not None and tenancy.teacher_in(db, sid, c.homeroom_teacher_id) is None:
             raise ApiError(400, "wrong_teacher", "담임 선생님을 다시 고르세요.")
-    sid = _sid(db, auth)
     existing = {(r.grade, r.class_no): r for r in db.scalars(select(Classroom).where(Classroom.school_id == sid)).all()}
     for c in body.classrooms:
         r = existing.get((c.grade, c.class_no))

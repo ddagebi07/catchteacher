@@ -2,6 +2,7 @@
 
 from sqlalchemy import select
 
+from app.services.tenancy import first_school_id
 from app.models import Call, Seat
 from tests.test_calls import call, present
 
@@ -36,7 +37,7 @@ def test_add_office_and_teacher_shows_on_kiosk(world, bare_client):
 
     from app.services.devices import issue_pair_code
     t = _teacher(r, "새선생")
-    issue_pair_code(w["db"], "teacher", teacher_id=t["id"], ttl=timedelta(hours=1))
+    issue_pair_code(w["db"], "teacher", teacher_id=t["id"], school_id=first_school_id(w["db"]), ttl=timedelta(hours=1))
 
 
 def test_duplicate_names_rejected(world, bare_client):

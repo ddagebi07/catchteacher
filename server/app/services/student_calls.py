@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import clock
 from app.config import Settings
@@ -84,9 +84,14 @@ def resolve_place(
     return "office", label, caller.office_id, None
 
 
+def _school(c: StudentCall) -> int:
+    """호출의 학교 = 학급의 학교(학번은 학교 안에서만 유일하다, T1)."""
+    return object_session(c).get(Classroom, c.classroom_id).school_id  # type: ignore[union-attr]
+
+
 def _targets(c: StudentCall) -> events.Target:
     """호출의 모든 변경을 받을 곳: 부른 교사의 기기, 보낸 기기, (칠판 단계에 왔으면) 학급 칠판, 학생 기기."""
-    ts = [events.device(c.origin_device_id), events.student_devices(c.student_id)]
+    ts = [events.device(c.origin_device_id), events.student_devices(_school(c), c.student_id)]
     if c.teacher_id is not None:
         ts.append(events.teacher_devices(c.teacher_id))
     if c.level >= LEVEL_BOARD:
@@ -96,7 +101,7 @@ def _targets(c: StudentCall) -> events.Target:
 
 def _available(level: int, c: StudentCall) -> tuple[bool, str]:
     if level == LEVEL_STUDENT:
-        ok = events.broker.connected(events.student_devices(c.student_id))
+        ok = events.broker.connected(events.student_devices(_school(c), c.student_id))
         return ok, "" if ok else "학생 기기 접속 없음"
     ok = events.broker.connected(events.classroom_boards(c.classroom_id))
     return ok, "" if ok else "칠판 접속 없음"
@@ -118,7 +123,7 @@ def advance(db: Session, settings: Settings, c: StudentCall, start: int, now: da
             room = db.get(Classroom, c.classroom_id)
             queue_event(db, "student_call.alert", to_dict(c, room),
                         events.classroom_boards(c.classroom_id) if level == LEVEL_BOARD
-                        else events.student_devices(c.student_id))
+                        else events.student_devices(_school(c), c.student_id))
             return ok
         level += 1
     return False

@@ -81,20 +81,26 @@ def bare_client(app):
 def seeded(db):
     """예시 CSV를 모두 가져온 상태."""
     from app.importer import run_import
+    from app.services import tenancy
 
+    sid = tenancy.first_school_id(db)
     for kind in ("offices", "teachers", "periods", "timetable", "calendar"):
-        run_import(db, kind, TEMPLATES / f"{kind}.csv", dry_run=False)
+        run_import(db, kind, TEMPLATES / f"{kind}.csv", dry_run=False, sid=sid)
     db.commit()
     return db
 
 
-def make_device(db, kind, *, teacher_id=None, office_id=None, student_id=None):
-    """테스트용 기기를 바로 만든다. Bearer 머리글을 돌려준다."""
-    from app.models import Device
+def make_device(db, kind, *, teacher_id=None, office_id=None, student_id=None, school_id=None, **extra):
+    """테스트용 기기를 바로 만든다. Bearer 머리글을 돌려준다. 학교는 교사·교무실의 학교, 없으면 첫 학교."""
+    from app.models import Device, Office, Teacher
     from app.security import hash_secret, new_token
+    from app.services import tenancy
 
+    if school_id is None:
+        owner = (db.get(Teacher, teacher_id) if teacher_id else None) or (db.get(Office, office_id) if office_id else None)
+        school_id = owner.school_id if owner is not None else tenancy.first_school_id(db)
     token = new_token()
-    d = Device(kind=kind, token_hash=hash_secret(token), teacher_id=teacher_id, office_id=office_id,
+    d = Device(school_id=school_id, kind=kind, token_hash=hash_secret(token), teacher_id=teacher_id, office_id=office_id, **extra,
                student_id=student_id, label="test", created_at=clock.now())
     db.add(d)
     db.commit()

@@ -14,6 +14,10 @@ export interface Me {
   office?: { id: number; name: string } | null;
   can_admin?: boolean;
   classroom?: { id: number; grade: number; class_no: number; label: string } | null;
+  /** 이 기기의 학교(한 서버에 여러 학교) */
+  school?: { id: number; name: string } | null;
+  /** 서버 운영자 기기(학교 추가 화면) */
+  operator?: boolean;
 }
 
 export interface Office { id: number; name: string; location?: string | null }

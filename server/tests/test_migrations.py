@@ -114,7 +114,7 @@ def test_classroom_migration_with_rows_referencing_devices(tmp_path):
                        " level, announce_count, origin_device_id) VALUES ('c1', '10203', 1, 'question', 'EXPIRED', 'manual',"
                        " '2026-12-01 00:00:00', '2026-12-01 00:02:00', 0, 0, 7)"))
     eng.dispose()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "f3b8e2d6a419")
     eng = create_engine(url)
     with eng.begin() as c:
         c.execute(text("PRAGMA foreign_keys=ON"))
@@ -124,4 +124,64 @@ def test_classroom_migration_with_rows_referencing_devices(tmp_path):
         c.execute(text("INSERT INTO devices (kind, token_hash, classroom_id, label, shared, created_at)"
                        " VALUES ('classroom', 'h2', 1, '', 0, '2026-12-01 00:00:00')"))
     command.downgrade(cfg, "a7d2c4e8b951")
+    command.upgrade(cfg, "f3b8e2d6a419")
+
+
+def test_multi_school_migration_keeps_rows_in_first_school(tmp_path):
+    """T1: 기존 자료는 첫 학교로 들어가고, 학교 안에서만 겹치면 안 되는 값이 학교별로 바뀐다. 운영처럼 서로 가리키는 행이 있어도 올라간다."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "f3b8e2d6a419")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("PRAGMA foreign_keys=ON"))
+        c.execute(text("INSERT INTO offices (id, name, active) VALUES (1, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, office_id, name, auto_approve, unresponsive, missed_streak, active, is_admin,"
+                       " timetable_name) VALUES (1, 1, '홍길동', 0, 0, 0, 1, 1, '홍')"))
+        c.execute(text("INSERT INTO students (student_id, blocked, created_at) VALUES ('10203', 1, '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO students (student_id, blocked, created_at) VALUES ('10204', 0, '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO devices (id, kind, token_hash, teacher_id, label, shared, created_at)"
+                       " VALUES (7, 'teacher_web', 'h', 1, '', 0, '2026-12-01 00:00:00')"))
+        c.execute(text("INSERT INTO pairing_codes (id, code_hash, kind, office_id, expires_at) VALUES (1, 'x', 'kiosk', 1,"
+                       " '2026-12-02 00:00:00')"))
+        c.execute(text("INSERT INTO periods (id, weekday, period_no, kind, label, start_time, end_time)"
+                       " VALUES (1, 1, 1, 'class', '1교시', '09:00:00', '09:50:00')"))
+        c.execute(text("INSERT INTO call_rules (teacher_id, period_id, mode) VALUES (1, 1, 'DND')"))
+        c.execute(text("INSERT INTO calendar_days (date, type) VALUES ('2027-05-05', 'holiday')"))
+        c.execute(text("INSERT INTO duties (id, category, name, sort) VALUES (1, '교무', '시간표', 0)"))
+        c.execute(text("INSERT INTO calls (id, student_id, teacher_id, category, status, auth_method, created_at, expires_at,"
+                       " level, announce_count, origin_device_id) VALUES ('c1', '10204', 1, 'question', 'EXPIRED', 'manual',"
+                       " '2026-12-01 00:00:00', '2026-12-01 00:02:00', 0, 0, 7)"))
+    eng.dispose()
     command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("PRAGMA foreign_keys=ON"))
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        for t in ("offices", "teachers", "devices", "pairing_codes", "periods", "calendar_days", "duties", "calls"):
+            assert c.execute(text(f"SELECT DISTINCT school_id FROM {t}")).all() == [(1,)], t
+        assert c.execute(text("SELECT school_id, student_id FROM student_blocks")).all() == [(1, "10203")]
+        assert c.execute(text("SELECT operator FROM devices")).all() == [(0,)]
+        # 두 번째 학교는 같은 교무실 이름·교시·날짜·시간표 이름을 쓸 수 있다
+        c.execute(text("INSERT INTO schools (id, name, active) VALUES (2, '', 1)"))
+        c.execute(text("INSERT INTO offices (id, school_id, name, active) VALUES (2, 2, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, school_id, office_id, name, auto_approve, unresponsive, missed_streak, active,"
+                       " is_admin, timetable_name) VALUES (2, 2, 2, '홍길동', 0, 0, 0, 1, 0, '홍')"))
+        c.execute(text("INSERT INTO periods (school_id, weekday, period_no, kind, label, start_time, end_time)"
+                       " VALUES (2, 1, 1, 'class', '1교시', '09:00:00', '09:50:00')"))
+        c.execute(text("INSERT INTO calendar_days (school_id, date, type) VALUES (2, '2027-05-05', 'holiday')"))
+    eng.dispose()
+    # 학교가 둘이면 되돌리지 않는다
+    import pytest
+
+    with pytest.raises(Exception, match="되돌릴 수 없습니다"):
+        command.downgrade(cfg, "f3b8e2d6a419")
+
+
+def test_multi_school_downgrade_with_one_school(tmp_path):
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "f3b8e2d6a419")
+    command.upgrade(cfg, "head")
+    command.check(cfg)

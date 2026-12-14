@@ -1,3 +1,5 @@
+from app.services.tenancy import first_school_id
+
 def seats(w, **over):
     s = [{"teacher_id": w["t1"].id, "x": 10, "y": 10, "w": 150, "h": 100},
          {"teacher_id": w["t2"].id, "x": 200, "y": 10, "w": 150, "h": 100},
@@ -44,7 +46,7 @@ def test_admin_pairing_via_cli_code(seeded, client):
     from datetime import timedelta
 
     from app.services.devices import issue_pair_code
-    code, _ = issue_pair_code(seeded, "admin", ttl=timedelta(hours=1))
+    code, _ = issue_pair_code(seeded, "admin", school_id=first_school_id(seeded), ttl=timedelta(hours=1))
     seeded.commit()
     r = client.post("/api/devices/pair", json={"code": code, "client": "web"})
     assert r.json()["device_kind"] == "admin"

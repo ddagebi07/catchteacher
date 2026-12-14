@@ -53,7 +53,7 @@ def eb(world):
 def _listen(kind, **kw):
     loop = asyncio.new_event_loop()
     sub = Subscriber(device_id=kw.pop("device_id", 0), kind=kind, teacher_id=kw.pop("teacher_id", None),
-                     office_id=None, loop=loop, **kw)
+                     office_id=None, loop=loop, school_id=kw.pop("school_id", 1), **kw)
     broker.subscribe(sub)
     return loop, sub
 

@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from app.services.tenancy import first_school_id
 from app import clock
 from app.models import Device, Office, Teacher
 from app.security import hash_secret
@@ -10,14 +11,14 @@ from app.services.devices import issue_pair_code
 
 def teacher_code(db, ttl_h=24, kind="teacher"):
     t = db.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
-    code, _ = issue_pair_code(db, kind, teacher_id=t.id, ttl=timedelta(hours=ttl_h))
+    code, _ = issue_pair_code(db, kind, teacher_id=t.id, school_id=first_school_id(db), ttl=timedelta(hours=ttl_h))
     db.commit()
     return code
 
 
 def office_code(db, kind):
     o = db.scalar(select(Office).where(Office.name == "교무실A"))
-    code, _ = issue_pair_code(db, kind, office_id=o.id, ttl=timedelta(hours=24))
+    code, _ = issue_pair_code(db, kind, office_id=o.id, school_id=first_school_id(db), ttl=timedelta(hours=24))
     db.commit()
     return code
 
@@ -169,7 +170,7 @@ def test_name_pairing_inactive_teacher_not_matched(seeded, bare_client):
 def test_name_pairing_duplicate_names_need_choice(seeded, bare_client):
     t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
     other = seeded.scalars(select(Office).where(Office.name != "교무실A")).first()
-    twin = Teacher(office_id=other.id, name="예시교사1")
+    twin = Teacher(school_id=other.school_id, office_id=other.id, name="예시교사1")
     seeded.add(twin)
     seeded.commit()
     r = _by_name(bare_client, "예시교사1")
@@ -216,7 +217,7 @@ def test_name_pairing_web_needs_site_origin(seeded, bare_client):
 def test_name_pairing_web_duplicate_names_need_choice(seeded, client):
     t = seeded.scalar(select(Teacher).where(Teacher.name == "예시교사1"))
     other = seeded.scalars(select(Office).where(Office.name != "교무실A")).first()
-    twin = Teacher(office_id=other.id, name="예시교사1")
+    twin = Teacher(school_id=other.school_id, office_id=other.id, name="예시교사1")
     seeded.add(twin)
     seeded.commit()
     r = client.post("/api/devices/pair-by-name", json={"name": "예시교사1", "client": "web"})

@@ -32,9 +32,9 @@ def desk_size(rot: int) -> tuple[int, int]:
 DESK = DeskSize(w0=desk_size(0)[0], h0=desk_size(0)[1], w90=desk_size(90)[0], h90=desk_size(90)[1])
 
 
-def _office(db: Session, office_id: int) -> Office:
+def _office(db: Session, office_id: int, school_id: int) -> Office:
     o = db.get(Office, office_id)
-    if o is None or not o.active:
+    if o is None or not o.active or o.school_id != school_id:
         raise ApiError(404, "not_found", "교무실을 찾을 수 없습니다.")
     return o
 
@@ -52,14 +52,15 @@ def layout_of(db: Session, office_id: int) -> LayoutOut:
 
 
 @router.get("/offices/{office_id}/layout", response_model=LayoutOut, summary="교무실 자리 배치")
-def get_layout(office_id: int, _: Auth = Depends(require()), db: Session = Depends(get_session)) -> LayoutOut:
-    _office(db, office_id)
+def get_layout(office_id: int, auth: Auth = Depends(require()), db: Session = Depends(get_session)) -> LayoutOut:
+    _office(db, office_id, auth.school_id)
     return layout_of(db, office_id)
 
 
 @router.get("/admin/teachers", response_model=list[AdminTeacherOut], summary="배치에 쓸 교사 목록(관리자)")
-def admin_teachers(_: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[AdminTeacherOut]:
-    rows = db.scalars(select(Teacher).where(Teacher.active.is_(True)).order_by(Teacher.name)).all()
+def admin_teachers(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[AdminTeacherOut]:
+    rows = db.scalars(select(Teacher).where(Teacher.school_id == auth.school_id, Teacher.active.is_(True))
+                      .order_by(Teacher.name)).all()
     return [AdminTeacherOut(id=t.id, name=t.name, office_id=t.office_id) for t in rows]
 
 
@@ -67,7 +68,7 @@ def admin_teachers(_: Auth = Depends(ADMIN), db: Session = Depends(get_session))
 def put_layout(
     office_id: int, body: LayoutIn, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
 ) -> LayoutOut:
-    _office(db, office_id)
+    _office(db, office_id, auth.school_id)
     seen: set[int] = set()
     sizes: list[tuple[int, int, int]] = []
     for i, s in enumerate(body.seats, start=1):
@@ -97,5 +98,5 @@ def put_layout(
     db.flush()
     audit.record(db, "layout.saved", f"office:{office_id}", {"seats": len(body.seats)}, auth.device.id)
     out = layout_of(db, office_id)
-    queue_event(db, "layout.changed", out.model_dump(), events.everyone)
+    queue_event(db, "layout.changed", out.model_dump(), events.school(auth.school_id))
     return out

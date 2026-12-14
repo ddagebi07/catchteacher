@@ -45,26 +45,30 @@ class DutiesOut(BaseModel):
     duties: list[DutyOut]
 
 
-def list_duties(db: Session, active_only: bool = True) -> list[dict]:
-    active = {t.id for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all()}
+def _active_ids(db: Session, school_id: int) -> set[int]:
+    return set(db.scalars(select(Teacher.id).where(Teacher.school_id == school_id, Teacher.active.is_(True))).all())
+
+
+def list_duties(db: Session, school_id: int, active_only: bool = True) -> list[dict]:
+    active = _active_ids(db, school_id)
+    duties = db.scalars(select(Duty).where(Duty.school_id == school_id).order_by(Duty.sort, Duty.id)).all()
     links: dict[int, list[int]] = {}
-    for dt in db.scalars(select(DutyTeacher).order_by(DutyTeacher.duty_id, DutyTeacher.sort)).all():
+    q = select(DutyTeacher).where(DutyTeacher.duty_id.in_([d.id for d in duties]))
+    for dt in db.scalars(q.order_by(DutyTeacher.duty_id, DutyTeacher.sort)).all():
         if not active_only or dt.teacher_id in active:
             links.setdefault(dt.duty_id, []).append(dt.teacher_id)
-    return [
-        {"id": d.id, "category": d.category, "name": d.name, "teacher_ids": links.get(d.id, [])}
-        for d in db.scalars(select(Duty).order_by(Duty.sort, Duty.id)).all()
-    ]
+    return [{"id": d.id, "category": d.category, "name": d.name, "teacher_ids": links.get(d.id, [])} for d in duties]
 
 
 @router.get("/duties", response_model=DutiesOut, summary="업무 목록")
-def get_duties(_: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> DutiesOut:
-    return DutiesOut(duties=[DutyOut(**d) for d in list_duties(db, active_only=False)])
+def get_duties(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> DutiesOut:
+    return DutiesOut(duties=[DutyOut(**d) for d in list_duties(db, auth.school_id, active_only=False)])
 
 
 @router.put("/duties", response_model=DutiesOut, summary="업무 목록 전체 저장(순서대로)")
 def put_duties(body: DutiesIn, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> DutiesOut:
-    active = {t.id for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all()}
+    sid = auth.school_id
+    active = _active_ids(db, sid)
     seen: set[tuple[str, str]] = set()
     for d in body.duties:
         key = (" ".join(d.category.split()), " ".join(d.name.split()))
@@ -76,16 +80,17 @@ def put_duties(body: DutiesIn, auth: Auth = Depends(ADMIN), db: Session = Depend
         bad = [i for i in d.teacher_ids if i not in active]
         if bad:
             raise ApiError(400, "invalid_request", f"'{key[1]}'의 담당 선생님을 다시 골라 주세요.")
-    db.execute(delete(DutyTeacher))
-    db.execute(delete(Duty))
+    old = select(Duty.id).where(Duty.school_id == sid)
+    db.execute(delete(DutyTeacher).where(DutyTeacher.duty_id.in_(old)))
+    db.execute(delete(Duty).where(Duty.school_id == sid))
     db.flush()
     for i, d in enumerate(body.duties):
-        duty = Duty(category=" ".join(d.category.split()), name=" ".join(d.name.split()), sort=i)
+        duty = Duty(school_id=sid, category=" ".join(d.category.split()), name=" ".join(d.name.split()), sort=i)
         db.add(duty)
         db.flush()
         for j, tid in enumerate(dict.fromkeys(d.teacher_ids)):
             db.add(DutyTeacher(duty_id=duty.id, teacher_id=tid, sort=j))
     db.flush()
     audit.record(db, "duties.saved", "duties", {"count": len(body.duties)}, auth.device.id)
-    queue_event(db, "roster.changed", {}, events.everyone)
-    return DutiesOut(duties=[DutyOut(**d) for d in list_duties(db, active_only=False)])
+    queue_event(db, "roster.changed", {}, events.school(sid))
+    return DutiesOut(duties=[DutyOut(**d) for d in list_duties(db, sid, active_only=False)])

@@ -67,26 +67,27 @@ def new_pair_code(
 ) -> PairCodeOut:
     ttl = timedelta(hours=settings.PAIR_CODE_TTL_H)
     kind = TARGET_KIND[body.target]
+    sid = auth.school_id
     if body.target == "teacher":
-        t = db.get(Teacher, body.teacher_id) if body.teacher_id is not None else None
+        t = tenancy.teacher_in(db, sid, body.teacher_id)
         if t is None or not t.active:
             raise ApiError(400, "wrong_teacher", "선생님을 고르세요.")
-        code, row = issue_pair_code(db, kind, teacher_id=t.id, ttl=ttl)
+        code, row = issue_pair_code(db, kind, school_id=sid, teacher_id=t.id, ttl=ttl)
         for_name = f"{t.name}T"
     elif body.target == "classroom":
         room = db.get(Classroom, body.classroom_id) if body.classroom_id is not None else None
-        if room is None or not room.active or room.school_id != tenancy.school_of(db, auth.device):
+        if room is None or not room.active or room.school_id != sid:
             raise ApiError(400, "wrong_classroom", "학급을 고르세요.")
-        code, row = issue_pair_code(db, kind, classroom_id=room.id, ttl=ttl)
+        code, row = issue_pair_code(db, kind, school_id=sid, classroom_id=room.id, ttl=ttl)
         for_name = f"{room.grade}학년 {room.class_no}반 전자칠판"
     elif body.target == "admin":
-        code, row = issue_pair_code(db, kind, ttl=ttl)
+        code, row = issue_pair_code(db, kind, school_id=sid, ttl=ttl)
         for_name = "관리자"
     else:
-        o = db.get(Office, body.office_id) if body.office_id is not None else None
+        o = tenancy.office_in(db, sid, body.office_id)
         if o is None or not o.active:
             raise ApiError(400, "wrong_office", "교무실을 고르세요.")
-        code, row = issue_pair_code(db, kind, office_id=o.id, ttl=ttl)
+        code, row = issue_pair_code(db, kind, school_id=sid, office_id=o.id, ttl=ttl)
         for_name = o.name
     audit.record(db, "pair_code.issued", body.target, {"kind": row.kind, "via": "admin_web"}, auth.device.id)
     response.headers["Cache-Control"] = "no-store"
@@ -96,11 +97,12 @@ def new_pair_code(
 @router.get("/devices", response_model=list[DeviceRow], summary="등록된 기기 목록")
 def list_devices(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[DeviceRow]:
     now = clock.now()
-    teachers = {t.id: t.name for t in db.scalars(select(Teacher)).all()}
-    offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
-    rooms = {r.id: f"{r.grade}학년 {r.class_no}반" for r in db.scalars(select(Classroom)).all()}
+    sid = auth.school_id
+    teachers = {t.id: t.name for t in db.scalars(select(Teacher).where(Teacher.school_id == sid)).all()}
+    offices = {o.id: o.name for o in db.scalars(select(Office).where(Office.school_id == sid)).all()}
+    rooms = {r.id: f"{r.grade}학년 {r.class_no}반" for r in db.scalars(select(Classroom).where(Classroom.school_id == sid)).all()}
     out = []
-    for d in db.scalars(select(Device).order_by(Device.id.desc())).all():
+    for d in db.scalars(select(Device).where(Device.school_id == sid).order_by(Device.id.desc())).all():
         if d.teacher_id:
             owner = f"{teachers.get(d.teacher_id, '?')}T"
         elif d.classroom_id:
@@ -120,7 +122,7 @@ def list_devices(auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)
 @router.post("/devices/{device_id}/revoke", response_model=list[DeviceRow], summary="기기 폐기")
 def revoke(device_id: int, auth: Auth = Depends(ADMIN), db: Session = Depends(get_session)) -> list[DeviceRow]:
     d = db.get(Device, device_id)
-    if d is None:
+    if d is None or d.school_id != auth.school_id:
         raise ApiError(404, "not_found", "기기를 찾을 수 없습니다.")
     if d.id == auth.device.id:
         raise ApiError(409, "cannot_revoke_self", "지금 쓰고 있는 관리자 기기는 여기서 폐기할 수 없습니다.")

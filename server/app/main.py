@@ -16,7 +16,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_classrooms, admin_csv, admin_devices, agent, appointments, board, calls, classroom, devices, duties, layout, roster, staff, stream, students, teachers, waitlist
+from app.api import admin_classrooms, admin_csv, admin_schools, admin_devices, agent, appointments, board, calls, classroom, devices, duties, layout, roster, staff, stream, students, teachers, waitlist
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -154,7 +154,7 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
             return Health(ok=False, db=False)
 
     for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, waitlist, duties, stream, agent,
-                   staff, classroom, admin_classrooms):
+                   staff, classroom, admin_classrooms, admin_schools):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

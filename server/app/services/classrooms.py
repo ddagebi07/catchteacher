@@ -51,7 +51,8 @@ def state_dict(dev: Device, st: ClassroomState | None, online: bool) -> dict:
 def staff_list(db: Session, school_id: int) -> list[dict]:
     """학년별·학급별 칠판 목록과 상태(교직원 화면)."""
     online = online_ids()
-    devs = db.scalars(select(Device).where(Device.kind == "classroom", Device.revoked_at.is_(None))).all()
+    devs = db.scalars(select(Device).where(Device.school_id == school_id, Device.kind == "classroom",
+                                           Device.revoked_at.is_(None))).all()
     by_room: dict[int, list[Device]] = {}
     for d in devs:
         if d.classroom_id is not None:
@@ -80,7 +81,8 @@ def report_status(db: Session, dev: Device, mode: str, overlay_ok: bool, app_ver
 
 
 def publish_status(db: Session, dev: Device, st: ClassroomState | None, online: bool) -> None:
-    queue_event(db, "classroom.status", {"classroom_id": dev.classroom_id, **state_dict(dev, st, online)}, events.staff)
+    queue_event(db, "classroom.status", {"classroom_id": dev.classroom_id, **state_dict(dev, st, online)},
+                events.staff(dev.school_id))
 
 
 # 칠판마다 지난번 보낸 교시 상태. 바뀐 칠판에만 classroom.phase를 보낸다(메모리, 재시작하면 한 번 다시 보냄).
