@@ -68,8 +68,8 @@ def test_class_place_in_status_line_and_snapshot_waitlist():
     assert status_label(st) == "수업 중"
 
     rows = [
-        {"id": 2, "student_id": "20102", "phone": "01099998888", "created_at": "2027-03-08T01:05:00+00:00"},
-        {"id": 1, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"},
+        {"id": 2, "student_id": "20102", "created_at": "2027-03-08T01:05:00+00:00"},
+        {"id": 1, "student_id": "10101", "created_at": "2027-03-08T01:00:00+00:00"},
     ]
     snap = {"teacher": t, "calls": [], "waitlist": rows}
     st = from_snapshot(ViewState(connected=False), snap)
@@ -84,13 +84,22 @@ def test_waitlist_students_add_to_badge_until_done():
     from catchteacher_agent.state import WaitItem, badge_count
 
     def w(i):
-        return WaitItem(id=f"w{i}", student_id="10203", phone="01012345678", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+        return WaitItem(id=f"w{i}", student_id="10203", created_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
 
     st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1),))
     assert icon_spec(st).count == 1
     st = ViewState(True, "PRESENT", "FREE", True, calls=(call(1),), waitlist=(w(1), w(2)))
     assert badge_count(st) == 3 and icon_spec(st).count == 3  # 줄 선 학생마다 1씩 올라간다
     st = ViewState(True, "PRESENT", "FREE", True, waitlist=(w(1),), seen_missed=frozenset({"x"}))
-    assert icon_spec(st).count == 1  # 호출 탭을 봐도 '연락함' 전에는 안 빠진다
+    assert icon_spec(st).count == 1  # 호출 탭을 봐도 '확인' 전에는 안 빠진다
     st = ViewState(True, "PRESENT", "FREE", True, waitlist=())
-    assert icon_spec(st).count == 0  # 연락함 뒤에는 사라진다
+    assert icon_spec(st).count == 0  # 확인 뒤에는 사라진다
+
+
+def test_category_label_uses_school_name_when_given():
+    from catchteacher_agent.state import call_from_dict
+
+    d = {"id": "c", "student_id": "10203", "category": "consult", "status": "PENDING",
+         "created_at": "2027-03-08T01:00:00+00:00", "expires_at": "2027-03-08T01:02:00+00:00"}
+    assert call_from_dict(d).category_label == "상담"
+    assert call_from_dict({**d, "category_label": "진로 상담"}).category_label == "진로 상담"

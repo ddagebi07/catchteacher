@@ -40,15 +40,6 @@ def selected_mode(st: ViewState) -> str | None:
     return None
 
 
-def _phone_text(phone: str) -> str:
-    """01012345678 → 010-1234-5678(읽기 쉽게). 모르는 모양이면 그대로."""
-    if len(phone) == 11 and phone.isdigit():
-        return f"{phone[:3]}-{phone[3:7]}-{phone[7:]}"
-    if len(phone) == 10 and phone.isdigit():
-        return f"{phone[:3]}-{phone[3:6]}-{phone[6:]}"
-    return phone
-
-
 class Popup(QWidget):
     tab_changed = Signal(int)
 
@@ -296,7 +287,7 @@ class Popup(QWidget):
         self._render_calls(st)
 
     def _render_waitlist(self, st: ViewState) -> None:
-        """복도 단말기에서 미리 줄 선 학생. 전화한 뒤 '연락함'을 누르면 서버가 번호까지 지운다."""
+        """복도 단말기에서 미리 줄 선 학생. '확인'을 누르면 서버가 지운다."""
         self.calls_layout.addWidget(label(f"미리 줄 선 학생 {len(st.waitlist)}명", "title"))
         if not st.waitlist:
             self.calls_layout.addWidget(label("줄 선 학생이 없습니다.", muted=True))
@@ -305,9 +296,9 @@ class Popup(QWidget):
             row.setObjectName("missRow")
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 6, 0, 6)
-            h.addWidget(label(f"{w.student_id}  {_phone_text(w.phone)}"), 1)
+            h.addWidget(label(w.student_id), 1)
             h.addWidget(label(local_hhmm(w.created_at), muted=True))
-            h.addWidget(button("연락함", None, lambda wid=w.id: self.backend.waitlist_done(wid)))
+            h.addWidget(button("확인", None, lambda wid=w.id: self.backend.waitlist_done(wid)))
             self.calls_layout.addWidget(row)
 
     def _render_calls(self, st: ViewState) -> None:

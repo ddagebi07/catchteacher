@@ -26,7 +26,7 @@ from app.db import queue_event
 from app.errors import ApiError
 from app.models import CallPlace, Classroom, Device, Office, StudentCall, StudentCallDelivery, Teacher
 from app.security import mask_student_id
-from app.services import events
+from app.services import events, policy
 from app.services.studentid import StudentNo
 
 log = logging.getLogger(__name__)
@@ -110,6 +110,7 @@ def _available(level: int, c: StudentCall) -> tuple[bool, str]:
 def advance(db: Session, settings: Settings, c: StudentCall, start: int, now: datetime) -> bool:
     """start 단계부터 쓸 수 있는 첫 단계에 알린다. 칠판 단계는 접속이 없어도 level을 올려 둔다
     (칠판이 나중에 켜지면 snapshot으로 보인다)."""
+    settings = policy.for_school(db, settings, _school(c))
     level = start
     while level <= LEVEL_BOARD:
         ok, why = _available(level, c)
@@ -134,6 +135,7 @@ def create(
     no: StudentNo, place_id: int | None,
 ) -> StudentCall:
     now = clock.now()
+    settings = policy.for_school(db, settings, school_id)
     room = find_classroom(db, school_id, no)
     existing = db.scalar(select(StudentCall).where(StudentCall.student_id == no.student_id, StudentCall.status.in_(OPEN)))
     if existing is not None:

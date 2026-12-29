@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post, put } from "../api/client";
 import { AdminNav } from "../components/AdminNav";
+import { PolicyCard } from "../components/PolicyCard";
 import "./admin.css";
 import "./staff.css";
 
@@ -99,6 +100,8 @@ export function AdminSitePage() {
           </div>
         )))}
       </section>
+
+      <PolicyCard />
 
       <section className="card stack">
         <h2>학급</h2>

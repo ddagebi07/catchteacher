@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { AdminNav } from "../components/AdminNav";
+import { JoinCodeCard } from "../components/JoinCodeCard";
 import { tName } from "../components/common";
 import "./admin.css";
 
@@ -92,6 +93,8 @@ export function AdminDevicesPage() {
       {msg && <div className={`banner ${msg.tone}`} role="status">{msg.text}</div>}
 
       <div className="roster-body">
+        <div className="stack">
+        <JoinCodeCard />
         <section className="card stack" aria-label="등록 코드 만들기">
           <h2>등록 코드 만들기</h2>
           <div className="tabs" role="tablist">
@@ -128,6 +131,7 @@ export function AdminDevicesPage() {
             </div>
           )}
         </section>
+        </div>
 
         <section className="card stack" aria-label="등록된 기기">
           <div className="row" style={{ justifyContent: "space-between" }}>

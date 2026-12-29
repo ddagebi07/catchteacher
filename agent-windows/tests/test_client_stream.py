@@ -121,7 +121,7 @@ def test_waitlist_requests_and_204():
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append((req.method, req.url.path))
         if req.method == "GET":
-            return httpx.Response(200, json=[{"id": 1, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"}])
+            return httpx.Response(200, json=[{"id": 1, "student_id": "10101", "created_at": "2027-03-08T01:00:00+00:00"}])
         return httpx.Response(204)
 
     api = ApiClient("https://x.example", "tok", transport=httpx.MockTransport(handler))
@@ -160,9 +160,9 @@ def test_pair_by_name_sends_name_and_optional_teacher_id():
         return httpx.Response(200, json={"device_kind": "teacher_agent", "token": "t" * 43})
 
     api = ApiClient("https://x.kr", transport=transport(h))
-    assert api.pair_by_name(" 홍길동 ", "PC 1").token == "t" * 43
-    api.pair_by_name("홍길동", "PC 1", teacher_id=7)
-    assert seen[0] == ("https://x.kr/api/devices/pair-by-name", {"name": "홍길동", "label": "PC 1"})
+    assert api.pair_by_name(" 홍길동 ", "abcd 2345", "PC 1").token == "t" * 43
+    api.pair_by_name("홍길동", "ABCD2345", "PC 1", teacher_id=7)
+    assert seen[0] == ("https://x.kr/api/devices/pair-by-name", {"name": "홍길동", "school_code": "ABCD2345", "label": "PC 1"})
     assert seen[1][1]["teacher_id"] == 7
 
 
@@ -173,7 +173,7 @@ def test_ambiguous_name_error_carries_choices():
         return httpx.Response(409, json={"error": {"code": "ambiguous_name", "message": "여러 분", "choices": choices}})
 
     with pytest.raises(ApiError) as e:
-        ApiClient("https://x.kr", transport=transport(h)).pair_by_name("홍길동", "PC")
+        ApiClient("https://x.kr", transport=transport(h)).pair_by_name("홍길동", "ABCD2345", "PC")
     assert e.value.code == "ambiguous_name" and e.value.extra["choices"] == choices
 
 

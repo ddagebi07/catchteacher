@@ -22,12 +22,13 @@ export function DeviceGate({
   allow?: (me: Me) => boolean;
   title: string;
   hint: string;
-  /** 선생님 화면: 성명(한글)으로도 등록할 수 있다(사용자 지시 2026-12-01, 내부 전용). 한글이 있으면 성명, 아니면 코드로 본다. */
+  /** 선생님 화면: 성명(한글)과 학교 등록 코드로도 등록할 수 있다(사용자 승인 2026-12-29). 한글이 있으면 성명, 아니면 1회용 코드로 본다. */
   byName?: boolean;
   children: (me: Me) => ReactNode;
 }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [code, setCode] = useState("");
+  const [schoolCode, setSchoolCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   // 같은 이름의 선생님이 여럿일 때 고르게 한다
@@ -75,11 +76,12 @@ export function DeviceGate({
     setErr("");
     try {
       if (isName) {
-        await post("/devices/pair-by-name", { name: code.trim(), label: title, client: "web", ...(teacherId ? { teacher_id: teacherId } : {}) });
+        await post("/devices/pair-by-name", { name: code.trim(), school_code: schoolCode, label: title, client: "web", ...(teacherId ? { teacher_id: teacherId } : {}) });
       } else {
         await post("/devices/pair", { code, label: title, client: "web" });
       }
       setCode("");
+      setSchoolCode("");
       setChoices(null);
       await load();
     } catch (e2) {
@@ -90,7 +92,8 @@ export function DeviceGate({
       setBusy(false);
     }
   };
-  const ready = isName ? code.trim().length >= 2 : code.replace(/[-\s]/g, "").length === 8;
+  const isCode = (s: string) => s.replace(/[-\s]/g, "").length === 8;
+  const ready = isName ? code.trim().length >= 2 && isCode(schoolCode) : isCode(code);
 
   return (
     <main className="page">
@@ -99,7 +102,7 @@ export function DeviceGate({
         {me && <div className="banner warning">이 기기는 다른 용도({me.device_kind})로 등록되어 있습니다. 새 코드를 넣으면 바뀝니다.</div>}
         <p className="muted">{hint}</p>
         <label className="stack">
-          <span>{byName ? "선생님 성명 (또는 등록 코드 8자리)" : "등록 코드 8자리"}</span>
+          <span>{byName ? "선생님 성명 (또는 1회용 등록 코드 8자리)" : "등록 코드 8자리"}</span>
           <input
             className="input"
             value={code}
@@ -114,6 +117,13 @@ export function DeviceGate({
             aria-label={byName ? "성명 또는 등록 코드" : "등록 코드"}
           />
         </label>
+        {isName && (
+          <label className="stack">
+            <span>학교 등록 코드 8자리</span>
+            <input className="input" value={schoolCode} maxLength={9} autoComplete="off" autoCapitalize="characters" placeholder="ABCD-EFGH"
+              onChange={(e) => { setSchoolCode(e.target.value.toUpperCase()); setChoices(null); }} />
+          </label>
+        )}
         {choices && (
           <div className="stack" role="group" aria-label="같은 이름의 선생님">
             <p className="muted">같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.</p>

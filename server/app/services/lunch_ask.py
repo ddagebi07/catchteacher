@@ -16,7 +16,7 @@ from app import clock
 from app.config import Settings
 from app.db import queue_event
 from app.models import AgentSignal, Presence, Teacher
-from app.services import events, schedule, tenancy
+from app.services import events, policy, schedule, tenancy
 
 ACTIVE_IDLE_S = 120  # 입력이 이 안에 있었으면 쓰는 중으로 본다
 _active_since: dict[int, datetime] = {}
@@ -30,18 +30,20 @@ def _reset() -> None:
 
 def ask_due(db: Session, settings: Settings) -> int:
     """지금 물어야 할 교사에게 보낸다. 보낸 수를 돌려준다."""
-    after = settings.LUNCH_ASK_AFTER_MIN
     now = clock.now()
     today = now.astimezone(clock.TZ).date()
     for key in [k for k in _asked if k[0] != today]:
         _asked.discard(key)
     # 점심시간은 학교마다 다르다(T1). 지금 점심인 학교의 끝 시각.
-    lunch_end = {}
+    lunch_end, after = {}, {}  # 묻는 시간(분)도 학교마다 다르다. 0이면 그 학교는 묻지 않는다
     for sid in tenancy.active_school_ids(db):
-        ctx = schedule.context(db, sid, now, settings.WORK_START, settings.WORK_END)
+        rules = policy.for_school(db, settings, sid)
+        if rules.LUNCH_ASK_AFTER_MIN <= 0:
+            continue
+        ctx = schedule.context(db, sid, now, rules.WORK_START, rules.WORK_END)
         if ctx.in_hours and ctx.period is not None and ctx.period.kind == "lunch":
-            lunch_end[sid] = ctx.period.end_time
-    if after <= 0 or not lunch_end:
+            lunch_end[sid], after[sid] = ctx.period.end_time, rules.LUNCH_ASK_AFTER_MIN
+    if not lunch_end:
         _active_since.clear()
         return 0
     signals = {s.teacher_id: s for s in db.scalars(select(AgentSignal)).all()}
@@ -67,7 +69,7 @@ def ask_due(db: Session, settings: Settings) -> int:
             _active_since.pop(tid, None)
             continue
         since = _active_since.setdefault(tid, now)
-        if (now - since).total_seconds() < after * 60 or (today, tid) in _asked:
+        if (now - since).total_seconds() < after[school_of[tid]] * 60 or (today, tid) in _asked:
             continue
         _asked.add((today, tid))
         queue_event(

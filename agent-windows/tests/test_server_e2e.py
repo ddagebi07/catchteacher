@@ -143,11 +143,10 @@ def test_register_connect_call_respond_revoke(qapp, server, monkeypatch):
         b.set_mode("present")
         assert wait_until(lambda: b.state.call_mode == "FREE" and b.state.callable)
 
-        # 미리 줄서기: 복도에서 남기면 PC 목록에 뜨고, '연락함'을 누르면 서버에서 지워진다
-        r = k.post("/api/waitlist", json={"teacher_id": teacher_id, "student_id": "10204", "phone": "010-1234-5678"})
+        # 미리 줄서기: 복도에서 남기면 PC 목록에 뜨고, '확인'을 누르면 서버에서 지워진다
+        r = k.post("/api/waitlist", json={"teacher_id": teacher_id, "student_id": "10204"})
         assert r.status_code == 201, r.text
         assert wait_until(lambda: [w.student_id for w in b.state.waitlist] == ["10204"])
-        assert b.state.waitlist[0].phone == "01012345678"
         b.waitlist_done(b.state.waitlist[0].id)
         assert wait_until(lambda: b.state.waitlist == ())
         assert b.api.waitlist() == []
@@ -176,8 +175,11 @@ def test_register_by_korean_name(server):
     from catchteacher_agent.client import ApiError
     from catchteacher_agent.ui.pair_dialog import register
 
-    reg = register(server["base"], "예시교사2")
+    reg = register(server["base"], "예시교사2", server["code"]("school"))
     assert reg.teacher_name == "예시교사2" and reg.token
     with pytest.raises(ApiError) as e:
-        register(server["base"], "없는선생님")
+        register(server["base"], "예시교사2")
+    assert e.value.code == "school_code_required"  # 이름만으로는 등록되지 않는다
+    with pytest.raises(ApiError) as e:
+        register(server["base"], "없는선생님", server["code"]("school"))
     assert e.value.code == "unknown_teacher"

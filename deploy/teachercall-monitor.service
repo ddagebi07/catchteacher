@@ -1,0 +1,17 @@
+# 장애 감시. teachercall-monitor.timer가 실행한다. 지금 바로: sudo systemctl start teachercall-monitor
+[Unit]
+Description=Teacher call health monitor and alerts
+
+[Service]
+Type=oneshot
+User=teachercall
+Group=teachercall
+EnvironmentFile=/etc/teachercall/env
+ExecStart=/opt/teachercall/src/deploy/monitor.sh
+TimeoutStartSec=4min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/teachercall

@@ -30,7 +30,7 @@
 
 | 명세 | 기존에서 다시 쓰는 것 | 새로 만든 것 |
 | --- | --- | --- |
-| 학번 → 학년·반·번호 | `STUDENT_ID_REGEX` | 이름 그룹 `grade`·`class`·`number`로 읽기(`services/studentid.py`). 학교마다 정규식만 바꾼다 |
+| 학번 → 학년·반·번호 | `STUDENT_ID_REGEX` | 이름 그룹 `grade`·`class`·`number`로 읽기(`services/studentid.py`). 학교마다 관리 화면 '학교 규칙'에서 자릿수와 범위를 정한다(2026-12-29) |
 | 교직원 인증 | 교사 기기, `require()`, `can_admin` | `/staff` 화면 |
 | 칠판 등록·상태 | `devices`, 1회용 코드, SSE 접속 여부 | 기기 종류 `classroom`, `classrooms`, `classroom_states` |
 | 학생 호출 단계 | 교사 호출의 단계 알림(조건부 UPDATE, `next_escalation_at`, 1초 스케줄러) | `student_calls`, `services/student_calls.py` |

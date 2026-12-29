@@ -18,7 +18,7 @@ from app import clock
 from app.config import Settings
 from app.db import queue_event
 from app.models import Call, Delivery, Teacher
-from app.services import events
+from app.services import events, policy
 
 LEVEL_LAPTOP, LEVEL_PHONE, LEVEL_MONITOR = 1, 2, 3
 CHANNEL = {LEVEL_LAPTOP: "laptop", LEVEL_PHONE: "phone", LEVEL_MONITOR: "monitor"}
@@ -52,6 +52,7 @@ def advance(db: Session, settings: Settings, call: Call, teacher: Teacher, start
     """start 단계부터 쓸 수 있는 첫 단계에 알린다. 호출 객체(call)를 바꾸고 deliveries를 남긴다."""
     from app.services.calls import first_announce_at, to_dict
 
+    settings = policy.for_school(db, settings, call.school_id)
     level = start
     while level <= LAST_LEVEL:
         ok, why = _available(level, teacher)

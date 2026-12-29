@@ -2,6 +2,7 @@
 
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
 
 from catchteacher_agent.demo import RESPONSE_DELAY_MS, DemoBackend
 from catchteacher_agent.ui.popup import Popup, selected_mode
@@ -106,7 +107,7 @@ def test_waitlist_rows_and_done(qapp):
     b.create_test_waitlist()
     texts = [lb.text() for lb in p.findChildren(type(p.title))]
     assert any("미리 줄 선 학생 2명" in t for t in texts)
-    assert any("010-1234-5678" in t for t in texts)
+    assert [x for x in p.findChildren(QPushButton) if x.text() == "확인"]
     b.waitlist_done(b.state.waitlist[0].id)
     assert len(b.state.waitlist) == 1
     assert any("미리 줄 선 학생 1명" in lb.text() for lb in p.findChildren(type(p.title)))
@@ -115,7 +116,7 @@ def test_waitlist_rows_and_done(qapp):
 def test_waitlist_changed_event_refetches_and_done_removes(qapp, monkeypatch):
     from catchteacher_agent.server_backend import ServerBackend
 
-    rows = [{"id": 5, "student_id": "10101", "phone": "01011112222", "created_at": "2027-03-08T01:00:00+00:00"}]
+    rows = [{"id": 5, "student_id": "10101", "created_at": "2027-03-08T01:00:00+00:00"}]
     b = ServerBackend("https://x.example", "tok", "예시")
     b.teacher_id = 7
     monkeypatch.setattr(b.api, "waitlist", lambda: rows)
@@ -202,8 +203,6 @@ def test_guide_color_page_lists_three_colors(qapp):
 
 
 def test_settings_has_guide_button(qapp):
-    from PySide6.QtWidgets import QPushButton
-
     b, p = make(qapp)
     assert any(x.text() == "사용 안내 보기" for x in p.findChildren(QPushButton))
 
@@ -241,13 +240,21 @@ def test_pair_dialog_accepts_korean_name_or_code(qapp):
     d = PairDialog("https://x.kr")
     d.code.setText("홍")
     d._on_edit("홍")
+    d.school_code.setText("ABCD2345")
+    d._on_edit("홍")
     assert not d.ok.isEnabled()  # 한 글자는 이름으로 보지 않는다
+    d.school_code.setText("")
     d.code.setText("홍길동")
     d._on_edit("홍길동")
+    assert not d.ok.isEnabled() and not d.school_code.isHidden()  # 이름만으로는 등록하지 못한다
+    d.school_code.setText("ab2c-3d4e")
+    d._on_edit_school("ab2c-3d4e")
+    assert d.school_code.text() == "AB2C3D4E"
     assert d.ok.isEnabled() and d.code.text() == "홍길동"  # 한글은 그대로 둔다
     d.code.setText("ab2c 3d4e")
     d._on_edit("ab2c 3d4e")
     assert d.code.text() == "AB2C3D4E" and d.ok.isEnabled()
+    assert d.school_code.isHidden()  # 1회용 코드는 학교 코드가 필요 없다
     d.deleteLater()
 
 

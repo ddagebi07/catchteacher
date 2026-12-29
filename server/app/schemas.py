@@ -32,6 +32,7 @@ class Ok(BaseModel):
 class Health(BaseModel):
     ok: bool
     db: bool
+    scheduler: bool = True  # 1초 스케줄러(호출 만료·단계 알림)가 돌고 있는지
 
 
 # ── 기기·학생 등록 ─────────────────────────────────
@@ -49,6 +50,8 @@ class PairIn(Strict):
 
 class PairByNameIn(Strict):
     name: str = Field(min_length=1, max_length=50)
+    # 관리자가 연 학교 등록 코드. 없으면 거절한다(옛 PC 앱도 한국어 안내를 받도록 형식 오류로 만들지 않는다)
+    school_code: str = Field(default="", max_length=20)
     label: str = Field(default="", max_length=100)
     teacher_id: int | None = None  # 같은 이름이 여럿일 때 고른 선생님
     client: Literal["agent", "web", "app"] = "agent"  # PC 앱, 휴대폰 웹, 교사 앱
@@ -136,6 +139,7 @@ class CallOut(BaseModel):
     id: str
     teacher_id: int
     category: CallCategory
+    category_label: str = ""  # 학교가 정한 용건 이름
     status: CallStatus
     auth_method: Literal["qr", "manual", "device"]
     created_at: datetime

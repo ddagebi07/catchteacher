@@ -5,6 +5,7 @@
     python -m app.cli pair-code teacher "이름"
     python -m app.cli pair-code monitor|kiosk|board "교무실"
     python -m app.cli pair-code admin                    (자리 배치 편집용 관리자 기기)
+    python -m app.cli pair-code school                   (선생님들이 이름과 함께 쓰는 학교 등록 코드)
     python -m app.cli devices list|revoke ID
     python -m app.cli student block|unblock 학번
     python -m app.cli purge --before 2027-02-28 [--dry-run]
@@ -21,16 +22,16 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 
 from app import clock
 from app.config import get_settings
 from app.db import session_scope
 from app.importer import IMPORTERS, ImportError_, run_import
 from app.errors import ApiError
-from app.models import Appointment, AuditLog, Call, Delivery, Device, Office, School, StudentBlock, Teacher
+from app.models import Device, Office, School, StudentBlock, Teacher
 from app.security import format_pair_code, mask_student_id
-from app.services import audit, tenancy
+from app.services import audit, joincode, policy, tenancy
 from app.services.devices import ensure_student, issue_pair_code, revoke_device, validate_student_id
 
 DEVICE_CODE_KINDS = {"monitor": "office_monitor", "kiosk": "kiosk", "board": "board"}
@@ -90,6 +91,12 @@ def cmd_pair_code(args: argparse.Namespace) -> int:
         sid = _school(db, args)
         if sid is None:
             return 1
+        if args.target == "school":
+            code, expires_at = joincode.open_code(db, sid, settings.PAIR_CODE_TTL_H)
+            audit.record(db, "join_code.opened", f"school:{sid}", {"hours": settings.PAIR_CODE_TTL_H})
+            print(f"학교 등록 코드: {format_pair_code(code)}  (만료 {expires_at.astimezone(clock.TZ):%Y-%m-%d %H:%M},"
+                  " 여러 선생님이 이름과 함께 사용. 이전 학교 코드는 끝남)")
+            return 0
         if args.target == "admin":
             # 관리자(자리 배치 편집) 기기. 이름은 기기 이름표로만 쓴다.
             code, row = issue_pair_code(db, "admin", school_id=sid, ttl=timedelta(hours=settings.PAIR_CODE_TTL_H))
@@ -151,17 +158,14 @@ def cmd_devices(args: argparse.Namespace) -> int:
 
 
 def cmd_student(args: argparse.Namespace) -> int:
-    settings = get_settings()
-    from app.errors import ApiError
-
-    try:
-        sid = validate_student_id(settings, args.student_id)
-    except ApiError as e:
-        print(e.message, file=sys.stderr)
-        return 1
     with session_scope() as db:
         school = _school(db, args)
         if school is None:
+            return 1
+        try:
+            sid = validate_student_id(policy.for_school(db, get_settings(), school), args.student_id)
+        except ApiError as e:
+            print(e.message, file=sys.stderr)
             return 1
         ensure_student(db, sid)
         block = db.get(StudentBlock, (school, sid))
@@ -180,27 +184,36 @@ def cmd_purge(args: argparse.Namespace) -> int:
     except ValueError:
         print("--before는 YYYY-MM-DD 형식입니다.", file=sys.stderr)
         return 1
+    from app.services import retention
+
     cutoff = clock.local_midnight_utc(before_day)
+    names = {"calls": "호출", "deliveries": "전달", "student_calls": "학생 호출", "student_call_deliveries": "학생 호출 전달",
+             "appointments": "예약"}
     with session_scope() as db:
-        call_ids = select(Call.id).where(Call.created_at < cutoff)
-        counts = {
-            "호출": db.scalar(select(func.count()).select_from(Call).where(Call.created_at < cutoff)),
-            "전달": db.scalar(select(func.count()).select_from(Delivery).where(Delivery.call_id.in_(call_ids))),
-            "예약": db.scalar(select(func.count()).select_from(Appointment).where(Appointment.created_at < cutoff)),
-            "감사 기록": db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.at < cutoff)),
-        }
-        for k, v in counts.items():
-            print(f"{k}: {v}건")
+        counts = retention.count_records(db, cutoff)
+        for k, label in names.items():
+            print(f"{label}: {counts[k]}건")
         if args.dry_run:
             print("(dry-run: 삭제하지 않음)")
-            db.rollback()
             return 0
-        db.execute(delete(Delivery).where(Delivery.call_id.in_(call_ids)))
-        db.execute(delete(Call).where(Call.created_at < cutoff))
-        db.execute(delete(Appointment).where(Appointment.created_at < cutoff))
-        db.execute(delete(AuditLog).where(AuditLog.at < cutoff))
-        audit.record(db, "purge", args.before, {k: v for k, v in zip(("calls", "deliveries", "appointments", "audit"), counts.values(), strict=True)})
-    print(f"{before_day} 이전 기록 삭제 완료")
+        retention.purge_records(db, cutoff)
+        audit.record(db, "purge", args.before, counts)
+    print(f"{before_day} 이전 기록 삭제 완료(감사 기록은 따로 보관)")
+    return 0
+
+
+def cmd_offsite(args: argparse.Namespace) -> int:
+    from app import offsite
+
+    region = get_settings().BACKUP_S3_REGION
+    try:
+        if args.action == "upload":
+            print(f"서버 밖 백업: {offsite.upload(Path(args.source), args.dest, region)}")
+        else:
+            offsite.download(args.source, Path(args.dest), region)
+    except offsite.OffsiteError as e:
+        print(f"서버 밖 백업 실패: {e}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -249,8 +262,8 @@ def build_parser() -> argparse.ArgumentParser:
     imp.set_defaults(func=cmd_import)
 
     pc = sub.add_parser("pair-code", help="1회용 기기 등록 코드(24시간)", parents=[school_opt])
-    pc.add_argument("target", choices=["teacher", "admin", *DEVICE_CODE_KINDS])
-    pc.add_argument("name", nargs="?", default="", help="교사 이름 또는 교무실 이름(admin은 생략)")
+    pc.add_argument("target", choices=["teacher", "admin", "school", *DEVICE_CODE_KINDS])
+    pc.add_argument("name", nargs="?", default="", help="교사 이름 또는 교무실 이름(admin, school은 생략)")
     pc.set_defaults(func=cmd_pair_code)
 
     dv = sub.add_parser("devices", help="기기 목록·폐기", parents=[school_opt])
@@ -273,10 +286,16 @@ def build_parser() -> argparse.ArgumentParser:
     op_.add_argument("id", type=int)
     op_.set_defaults(func=cmd_operator)
 
-    pg = sub.add_parser("purge", help="오래된 호출·전달·예약·감사 기록 삭제")
+    pg = sub.add_parser("purge", help="오래된 호출·전달·예약 기록을 지금 삭제(평소에는 매일 자동)")
     pg.add_argument("--before", required=True)
     pg.add_argument("--dry-run", action="store_true")
     pg.set_defaults(func=cmd_purge)
+
+    off = sub.add_parser("offsite", help="백업 파일을 S3에 올리기·받기(backup.sh, restore.sh가 사용)")
+    off.add_argument("action", choices=["upload", "download"])
+    off.add_argument("source", help="upload: 파일, download: s3://버킷/경로/파일")
+    off.add_argument("dest", help="upload: s3://버킷/경로, download: 파일")
+    off.set_defaults(func=cmd_offsite)
     return p
 
 

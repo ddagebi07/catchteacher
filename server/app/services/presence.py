@@ -22,7 +22,7 @@ from app import clock
 from app.db import queue_event
 from app.config import Settings, get_settings
 from app.models import AgentSignal, Call, Presence, PresenceOverride, Teacher
-from app.services import events
+from app.services import events, policy
 from app.services import schedule
 
 
@@ -128,7 +128,7 @@ class Live:
 
 def live(db: Session, sid: int, settings: Settings | None = None) -> Live:
     """그 학교의 지금 시간표 정보(T1)."""
-    s = settings or get_settings()
+    s = policy.for_school(db, settings or get_settings(), sid)
     ctx = schedule.context(db, sid, clock.now(), s.WORK_START, s.WORK_END)
     return Live(schedule.class_places(db, ctx), schedule.after_class_ids(db, ctx))
 
@@ -171,6 +171,7 @@ def _save(db: Session, teacher: Teacher, st: State, *, manual: bool = True, lv: 
 
 def _evaluate_one(db: Session, teacher: Teacher, settings: Settings) -> tuple[str, str]:
     now = clock.now()
+    settings = policy.for_school(db, settings, teacher.school_id)
     ctx = schedule.context(db, teacher.school_id, now, settings.WORK_START, settings.WORK_END)
     return evaluate(
         now,
@@ -191,7 +192,8 @@ def set_status(db: Session, teacher: Teacher, status: str, settings: Settings, d
         if ov is not None:
             db.delete(ov)
     else:
-        exp = schedule.next_boundary(db, teacher.school_id, now, settings.WORK_START, settings.WORK_END)
+        rules = policy.for_school(db, settings, teacher.school_id)
+        exp = schedule.next_boundary(db, teacher.school_id, now, rules.WORK_START, rules.WORK_END)
         if ov is None:
             db.add(PresenceOverride(teacher_id=teacher.id, status=status, set_at=now, expires_at=exp,
                                     set_by_device_id=device_id))
@@ -226,6 +228,7 @@ def refresh_all(db: Session, settings: Settings) -> int:
 
 def _refresh_school(db: Session, settings: Settings, sid: int, now: datetime, overrides: dict, signals: dict) -> int:
     """한 학교의 교사들(교시표·학사일정이 학교마다 다르다, T1)."""
+    settings = policy.for_school(db, settings, sid)
     ctx = schedule.context(db, sid, now, settings.WORK_START, settings.WORK_END)
     teaching = schedule.teaching_ids(db, ctx)
     lv = Live(schedule.class_places(db, ctx), schedule.after_class_ids(db, ctx))

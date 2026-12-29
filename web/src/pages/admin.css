@@ -80,3 +80,10 @@
 .absence-row { display: flex; align-items: center; gap: 8px; }
 .absence-row span { flex: 0 0 56px; }
 .absence-row select.input { flex: 1 1 auto; }
+/* 학교 규칙 */
+.policy h2 { margin-top: 8px; }
+.policy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.policy-row > span:first-child { flex: 1 1 200px; }
+.policy-row > input.input:first-child { flex: 1 1 200px; }
+.policy-num { width: 96px; text-align: right; }
+.policy-unit { min-width: 56px; }

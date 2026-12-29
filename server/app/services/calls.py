@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import clock
 from app.config import Settings
@@ -19,7 +19,7 @@ from app.db import queue_event
 from app.errors import ApiError
 from app.models import Call, Device, Student, StudentBlock, Teacher
 from app.security import mask_student_id
-from app.services import events
+from app.services import events, policy
 from app.services import presence as presence_service
 
 log = logging.getLogger(__name__)
@@ -28,11 +28,19 @@ RESPOND = {"now": "ACCEPTED_NOW", "later": "ACCEPTED_LATER", "decline": "DECLINE
 TERMINAL_FOR_COOLDOWN = ("ACCEPTED_NOW", "ACCEPTED_LATER", "DECLINED", "CANCELLED", "EXPIRED")
 
 
+def category_label(call: Call) -> str:
+    """학교가 정한 용건 이름(관리 화면)."""
+    db = object_session(call)
+    rows = policy.categories(policy.load(db, call.school_id) if db is not None else policy.Policy())
+    return next(c["label"] for c in rows if c["code"] == call.category)
+
+
 def to_dict(call: Call, teacher: Teacher | None = None, *, with_student: bool = True) -> dict:
     d = {
         "id": call.id,
         "teacher_id": call.teacher_id,
         "category": call.category,
+        "category_label": category_label(call),
         "status": call.status,
         "auth_method": call.auth_method,
         "created_at": call.created_at.isoformat(),
@@ -83,6 +91,9 @@ def create(
     if teacher is None or not teacher.active or teacher.school_id != origin.school_id:
         raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
     sid = teacher.school_id
+    settings = policy.for_school(db, settings, sid)
+    if not policy.category_enabled(db, sid, category):
+        raise ApiError(400, "category_disabled", "이 용건은 지금 쓰지 않습니다. 다른 용건을 골라 주세요.")
     student = db.get(Student, student_id)
     # 1. 학생 차단(학교별)
     if is_blocked(db, sid, student_id):

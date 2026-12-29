@@ -1,13 +1,14 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, post, put } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, resultLabel, type CallInfo, type Me, type MyPresence } from "../api/types";
-import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, phoneText, tName, useClock } from "../components/common";
+import { resultLabel, type CallInfo, type Me, type MyPresence } from "../api/types";
+import { ConnBanner, StatusBadge, elapsed, hhmm, noteText, tName, useClock } from "../components/common";
 import { chime, soundReady, tryUnlock } from "../components/sound";
 
 // 교사 PC 웹(최소 구성): 상태 전환과 쌓인 호출 확인·응답.
 export function TeacherPage({ me }: { me: Me }) {
+  const navigate = useNavigate();
   const [soundOk, setSoundOk] = useState(soundReady());
   const onEvent = useCallback((e: LiveEvent) => {
     if (e.type === "call.created") {
@@ -108,16 +109,19 @@ export function TeacherPage({ me }: { me: Me }) {
 
         <section className="card" aria-label="미리 줄선 학생">
           <h2>미리 줄선 학생 {waitlist.length > 0 && <span className="badge warning">{waitlist.length}</span>}</h2>
-          <p className="muted">자리에 안 계실 때 복도 화면에서 남긴 학생이에요. 전화한 뒤 '연락함'을 누르면 번호가 지워져요. 누르지 않아도 오늘 밤 12시에 지워져요.</p>
+          <p className="muted">자리에 안 계실 때 "돌아오시면 불러 주세요"라고 남긴 학생이에요. '확인'을 누르면 목록에서 지워지고, 누르지 않아도 오늘 밤 12시에 지워져요.</p>
           {waitlist.length === 0 && <p className="muted">줄선 학생이 없어요.</p>}
           {waitlist.map((w, i) => (
             <div key={w.id} className="list-row">
               <span className="chip-icon">{i + 1}</span>
               <div className="list-main">
-                <div><b>{w.student_id}</b> · <a href={`tel:${w.phone}`}>{phoneText(w.phone)}</a></div>
+                <div><b>{w.student_id}</b></div>
                 <div className="muted">{hhmm(w.created_at)}에 남김</div>
               </div>
-              <button className="btn primary" disabled={busy} onClick={() => act(() => post(`/teacher/waitlist/${w.id}/done`))}>연락함</button>
+              <div className="row">
+                <button className="btn primary" onClick={() => navigate("/staff", { state: { studentId: w.student_id } })}>교실로 부르기</button>
+                <button className="btn" disabled={busy} onClick={() => act(() => post(`/teacher/waitlist/${w.id}/done`))}>확인</button>
+              </div>
             </div>
           ))}
         </section>
@@ -127,9 +131,9 @@ export function TeacherPage({ me }: { me: Me }) {
           {done.length === 0 && <p className="muted">아직 없어요.</p>}
           {done.map((c) => (
             <div key={c.id} className="list-row">
-              <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
+              <span className="chip-icon">{c.category_label.slice(0, 1)}</span>
               <div style={{ flex: 1 }}>
-                <div><b>{c.student_id}</b> · {CATEGORY_LABEL[c.category]}</div>
+                <div><b>{c.student_id}</b> · {c.category_label}</div>
                 <div className="muted">{hhmm(c.created_at)} · {resultLabel(c)}</div>
               </div>
               {c.status === "EXPIRED" && <span className="badge warning">놓침</span>}
@@ -173,9 +177,9 @@ function PendingRow({
   const step = (d: number) => setMinutes((m) => Math.min(60, Math.max(1, (Number.isFinite(m) ? m : 5) + d)));
   return (
     <div className="list-row" style={{ flexWrap: "wrap" }}>
-      <span className="chip-icon">{CATEGORY_LABEL[c.category].slice(0, 1)}</span>
+      <span className="chip-icon">{c.category_label.slice(0, 1)}</span>
       <div style={{ flex: 1, minWidth: 160 }}>
-        <div><b>학번 {c.student_id}</b> · {CATEGORY_LABEL[c.category]}</div>
+        <div><b>학번 {c.student_id}</b> · {c.category_label}</div>
         <div className="muted">{elapsed(c.created_at, now)} 기다리는 중</div>
       </div>
       <div className="row">

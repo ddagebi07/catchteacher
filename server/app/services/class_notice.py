@@ -16,7 +16,7 @@ from app import clock
 from app.config import Settings
 from app.db import queue_event
 from app.models import Teacher, TimetableEntry
-from app.services import events, schedule, tenancy
+from app.services import events, policy, schedule, tenancy
 
 _sent: set[tuple[date, int, int]] = set()  # (날짜, 교사, 교시)
 
@@ -29,9 +29,6 @@ def _minutes_until(a: time, b: time) -> int:
 
 def notify_due(db: Session, settings: Settings) -> int:
     """지금 알려야 할 교사에게 보낸다. 보낸 수를 돌려준다."""
-    lead = settings.CLASS_NOTICE_LEAD_MIN
-    if lead <= 0:
-        return 0
     now = clock.now().astimezone(clock.TZ)
     today = now.date()
     for key in [k for k in _sent if k[0] != today]:
@@ -39,7 +36,9 @@ def notify_due(db: Session, settings: Settings) -> int:
     t = now.time().replace(microsecond=0)
     sent = 0
     for sid in tenancy.active_school_ids(db):  # 교시표는 학교마다 다르다(T1)
-        sent += _notify_school(db, sid, today, now, t, lead)
+        lead = policy.for_school(db, settings, sid).CLASS_NOTICE_LEAD_MIN
+        if lead > 0:
+            sent += _notify_school(db, sid, today, now, t, lead)
     return sent
 
 

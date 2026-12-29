@@ -376,10 +376,9 @@ class AuditLog(Base):
 
 
 class WaitlistEntry(Base):
-    """미리 줄서기(사용자 지시 2026-12-01). 선생님이 호출을 받을 수 없을 때 학생이 학번과 전화번호를 남긴다.
-
-    전화번호는 개인정보라 선생님이 '연락함'을 누르면 행을 지우고, 누르지 않아도 그날 자정이 지나면 지운다(사용자 결정).
-    그 선생님의 기기에만 보인다. 로그·감사 기록에 전화번호를 남기지 않는다.
+    """미리 줄서기(사용자 지시 2026-12-01). 선생님이 호출을 받을 수 없을 때 학생이 학번만 남긴다
+    (전화번호는 받지 않는다, 사용자 승인 2026-12-29). 그 선생님의 기기에만 보인다.
+    선생님이 '확인'을 누르면 행을 지우고, 누르지 않아도 그날 자정이 지나면 지운다.
     """
 
     __tablename__ = "waitlist"
@@ -387,7 +386,6 @@ class WaitlistEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"))
     student_id: Mapped[str] = mapped_column(String(20))
-    phone: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     origin_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), default=None)
 
@@ -452,6 +450,16 @@ class School(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(50), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SchoolJoinCode(Base):
+    """학교 등록 코드(services/joincode.py). 관리자가 여는 동안만 있는, 여러 선생님이 함께 쓰는 코드. 해시만 저장한다."""
+
+    __tablename__ = "school_join_codes"
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class Classroom(Base):

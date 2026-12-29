@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from app import clock
 from app.config import Settings
 from app.errors import ApiError
-from app.models import Classroom, Device, Office, PairingCode, School, Student, Teacher
+from app.models import Classroom, Device, Office, PairingCode, Student, Teacher
 from app.security import hash_secret, mask_student_id, new_pair_code, new_token, normalize_pair_code
-from app.services import audit
+from app.services import audit, policy
 
 log = logging.getLogger(__name__)
 
@@ -159,30 +159,24 @@ def _name_key(name: str) -> str:
 NAME_PAIR_KINDS = {"agent": "teacher_agent", "web": "teacher_web", "app": "teacher_app"}
 
 
-def pair_teacher_by_name(db: Session, name: str, label: str, teacher_id: int | None, client: str = "agent") -> Issued:
-    """이름으로 교사 기기 등록(PC 앱·휴대폰 웹·교사 앱, 사용자 지시 2026-12-01). 명단에서 이름이 하나로 정해질 때만 등록한다.
-    한 서버에 여러 학교가 있으면 다른 학교의 같은 이름도 고르기 목록에 학교 이름과 함께 나온다(T1)."""
+def pair_teacher_by_name(db: Session, school_id: int, name: str, label: str, teacher_id: int | None,
+                         client: str = "agent") -> Issued:
+    """학교 등록 코드로 정해진 학교의 명단에서 이름이 하나로 정해질 때만 등록한다(PC 앱·휴대폰 웹·교사 앱)."""
     key = _name_key(name)
-    teachers = [t for t in db.scalars(select(Teacher).where(Teacher.active.is_(True))).all() if _name_key(t.name) == key]
+    teachers = [t for t in db.scalars(select(Teacher).where(Teacher.school_id == school_id, Teacher.active.is_(True))).all()
+                if _name_key(t.name) == key]
     if teacher_id is not None:
         teachers = [t for t in teachers if t.id == teacher_id]
     if not teachers:
         raise ApiError(404, "unknown_teacher", "명단에서 이 이름을 찾지 못했어요. 이름을 다시 확인해 주세요.")
     if len(teachers) > 1:
-        offices = {o.id: o.name for o in db.scalars(select(Office)).all()}
-        schools = {s.id: s.name for s in db.scalars(select(School)).all()}
-        many = len({t.school_id for t in teachers}) > 1
-
-        def where(t: Teacher) -> str:
-            office = offices.get(t.office_id, "")
-            return f"{schools.get(t.school_id) or '학교'} {office}".strip() if many else office
-
-        choices = [{"teacher_id": t.id, "name": t.name, "office": where(t)} for t in teachers]
+        offices = {o.id: o.name for o in db.scalars(select(Office).where(Office.school_id == school_id)).all()}
+        choices = [{"teacher_id": t.id, "name": t.name, "office": offices.get(t.office_id, "")} for t in teachers]
         raise ApiError(409, "ambiguous_name", "같은 이름의 선생님이 여러 분 계세요. 본인을 골라 주세요.", extra={"choices": choices})
     teacher = teachers[0]
     if client != "agent" and teacher.is_admin:
-        # 웹·앱 기기는 관리 화면을 열 수 있다. 이름만으로는 관리자 권한을 받은 선생님으로 들어오지 못하게 한다.
-        raise ApiError(403, "code_required", "관리자 권한이 있는 선생님은 등록 코드로 연결해 주세요.")
+        # 웹·앱 기기는 관리 화면을 열 수 있다. 여럿이 함께 쓰는 학교 코드로는 관리자 권한을 얻지 못하게 한다.
+        raise ApiError(403, "code_required", "관리자 권한이 있는 선생님은 1회용 등록 코드로 연결해 주세요.")
     return _create_device(db, teacher.school_id, NAME_PAIR_KINDS[client], teacher.id, teacher.office_id, label)
 
 
@@ -212,7 +206,7 @@ def register_student_device(
 ) -> Issued:
     """학생 기기 등록. 기기당 학번 1개, 학번당 개인 기기 N대(초과 시 가장 오래된 것 폐기). 학번은 그 학교 안에서 센다(T1)."""
     now = clock.now()
-    sid = validate_student_id(settings, student_id)
+    sid = validate_student_id(policy.for_school(db, settings, school_id), student_id)
     ensure_student(db, sid)
     if replace_device is not None and replace_device.revoked_at is None:
         # 같은 브라우저에서 다시 등록하면 이전 등록을 폐기한다(기기당 학번 1개).

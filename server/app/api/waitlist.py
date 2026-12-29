@@ -13,6 +13,7 @@ from app.errors import ApiError
 from app.models import Teacher
 from app.schemas import Strict
 from app.services import devices as device_service
+from app.services import policy
 from app.services import waitlist as service
 from app.services.ratelimit import limiter
 
@@ -22,7 +23,6 @@ router = APIRouter(tags=["미리 줄서기"])
 class WaitlistIn(Strict):
     teacher_id: int
     student_id: str = Field(max_length=20)
-    phone: str = Field(max_length=20)
 
 
 class WaitlistAdded(BaseModel):
@@ -32,7 +32,6 @@ class WaitlistAdded(BaseModel):
 class WaitlistItem(BaseModel):
     id: int
     student_id: str
-    phone: str
     created_at: str
 
 
@@ -49,10 +48,9 @@ def add(
     teacher = db.get(Teacher, body.teacher_id)
     if teacher is None or not teacher.active or teacher.school_id != auth.school_id:
         raise ApiError(404, "not_found", "선생님을 찾을 수 없습니다.")
-    sid = device_service.validate_student_id(settings, body.student_id)
-    phone = service.clean_phone(body.phone)
-    service.add(db, teacher, sid, phone, auth.device)
-    return WaitlistAdded()  # 전화번호·학번은 돌려주지 않는다(복도 화면)
+    sid = device_service.validate_student_id(policy.for_school(db, settings, auth.school_id), body.student_id)
+    service.add(db, teacher, sid, auth.device)
+    return WaitlistAdded()  # 학번은 돌려주지 않는다(복도 화면)
 
 
 TEACHER = require(*TEACHER_KINDS)
@@ -63,6 +61,6 @@ def mine(auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> l
     return service.list_for(db, auth.device.teacher_id)
 
 
-@router.post("/teacher/waitlist/{entry_id}/done", status_code=204, summary="연락함(목록에서 지우고 전화번호도 지움)")
+@router.post("/teacher/waitlist/{entry_id}/done", status_code=204, summary="확인함(목록에서 지움)")
 def done(entry_id: int, auth: Auth = Depends(TEACHER), db: Session = Depends(get_session)) -> None:
     service.done(db, auth.device.teacher_id, entry_id, auth.device.id)
