@@ -13,6 +13,7 @@ from app.models import Call
 from app.schemas import CallCancelIn, CallCreateIn, CallOut, CallRespondIn
 from app.services import calls as call_service
 from app.services import devices as device_service
+from app.services import policy
 from app.services.ratelimit import limiter
 
 router = APIRouter(prefix="/calls", tags=["호출"])
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/calls", tags=["호출"])
 def call_out(call: Call, *, with_student: bool) -> CallOut:
     return CallOut(
         id=call.id, teacher_id=call.teacher_id, category=call.category,  # type: ignore[arg-type]
+        category_label=call_service.category_label(call),
         status=call.status, auth_method=call.auth_method,  # type: ignore[arg-type]
         created_at=call.created_at, expires_at=call.expires_at, level=call.level,
         responded_at=call.responded_at, later_minutes=call.later_minutes, student_id=call.student_id if with_student else None,
@@ -44,7 +46,7 @@ def create_call(
             raise ApiError(400, "qr_disabled", "QR 인식은 아직 쓸 수 없습니다. 학번으로 입력해 주세요.")
         if not settings.KIOSK_MANUAL_ID_ENABLED:
             raise ApiError(400, "manual_disabled", "학번 입력을 쓸 수 없습니다.")
-        student_id = device_service.validate_student_id(settings, body.auth.student_id)
+        student_id = device_service.validate_student_id(policy.for_school(db, settings, auth.school_id), body.auth.student_id)
         method = "manual"
     else:
         wait = limiter.check_and_hit("write", str(dev.id), settings.RL_WRITE_PER_DEVICE_PER_MIN, 60)
@@ -95,7 +97,7 @@ def cancel_call(
             raise ApiError(429, "rate_limited", "요청이 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
         if body is None:
             raise ApiError(400, "auth_required", "학번을 입력해 주세요.")
-        student_id = device_service.validate_student_id(settings, body.student_id)
+        student_id = device_service.validate_student_id(policy.for_school(db, settings, auth.school_id), body.student_id)
     call = call_service.cancel(db, call_id, auth.device, student_id)
     return call_out(call, with_student=auth.kind != "kiosk")
 

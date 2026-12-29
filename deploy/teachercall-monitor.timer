@@ -1,0 +1,10 @@
+[Unit]
+Description=Check teacher call health every 5 minutes
+
+[Timer]
+OnBootSec=10min
+OnCalendar=*:2/5
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

@@ -25,6 +25,7 @@ from app.db import get_session, session_scope
 from app.models import Call, Classroom, ClassroomState, Device, Office, Seat, Teacher
 from app.services import calls as call_service
 from app.services.escalation import LEVEL_MONITOR
+from app.services import policy
 from app.services import presence as presence_service
 from app.services import waitlist as waitlist_service
 from app.services import classrooms as classroom_service
@@ -50,7 +51,8 @@ def build_snapshot(db: Session, dev: Device) -> dict:
     offices = db.scalars(select(Office).where(Office.school_id == sid, Office.active.is_(True)).order_by(Office.name)).all()
     teachers = db.scalars(select(Teacher).where(Teacher.school_id == sid, Teacher.active.is_(True))
                           .order_by(Teacher.name)).all()
-    snap: dict = {"server_time": now.isoformat(), "device_kind": dev.kind}
+    snap: dict = {"server_time": now.isoformat(), "device_kind": dev.kind,
+                  "rules": policy.public(db, get_settings(), sid)}
     lv = presence_service.live(db, sid, get_settings())
 
     if dev.kind in ("office_monitor", "board"):

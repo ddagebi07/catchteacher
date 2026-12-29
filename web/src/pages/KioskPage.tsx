@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, get, post } from "../api/client";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL, resultLabel, type CallCategory, type CallInfo, type Duty, type Office, type TeacherStatus } from "../api/types";
-import { ConnBanner, Sheet, clockText, hhmm, StatusBadge, elapsed, noteText, phoneText, statusView, tName, useClock, validStudentId } from "../components/common";
+import { resultLabel, type CallCategory, type CallInfo, type Duty, type Office, type Rules, type TeacherStatus } from "../api/types";
+import { ConnBanner, Sheet, clockText, hhmm, StatusBadge, elapsed, noteText, statusView, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import "./kiosk.css";
 
@@ -25,13 +25,26 @@ type Step =
   // sid: 방금 입력한 학번. 이 창에서 취소할 때 다시 보낸다(화면 상태로만 두고 저장하지 않는다)
   | { k: "waiting"; t: TeacherStatus; call: CallInfo; sid: string }
   | { k: "result"; t: TeacherStatus; call: CallInfo }
-  // 미리 줄서기(사용자 지시 2026-12-01): 호출을 받을 수 없는 선생님께 학번·전화번호를 남긴다
+  // 미리 줄서기(사용자 지시 2026-12-01): 호출을 받을 수 없는 선생님께 학번만 남긴다
   | { k: "queue"; t: TeacherStatus }
   | { k: "queued"; t: TeacherStatus }
   // 업무로 찾기(사용자 지시 2026-12-01): 담당 선생님이 여럿이거나 다른 교무실에 계실 때
   | { k: "duty"; duty: Duty }
   // 호출내역(사용자 지시 2026-12-01): 닫은 호출 창의 호출을 학번을 다시 눌러 취소한다
   | { k: "history" };
+
+/** 이 학교의 학번 형식과 용건 이름(snapshot의 rules). */
+// 업데이트하는 몇 분 동안 새 화면이 옛 서버와 만나면 rules가 없다. 그때 화면이 멈추지 않게 기본값을 둔다(최종 검사는 서버).
+const FALLBACK_RULES: Rules = {
+  student_id_pattern: "^\\d+$",
+  student_id_length: null,
+  categories: [
+    { code: "question", label: "질문", enabled: true }, { code: "consult", label: "상담", enabled: true },
+    { code: "submit", label: "제출", enabled: true }, { code: "etc", label: "기타", enabled: true },
+  ],
+};
+const RulesContext = createContext<Rules>(FALLBACK_RULES);
+const MAX_ID_LENGTH = 20;
 
 export function KioskPage() {
   const [step, setStep] = useState<Step>({ k: "home" });
@@ -117,6 +130,7 @@ export function KioskPage() {
   };
 
   return (
+    <RulesContext.Provider value={snap.rules ?? FALLBACK_RULES}>
     <main className="page wide kiosk">
       <div className="topbar">
         <h1>선생님 호출</h1>
@@ -150,6 +164,7 @@ export function KioskPage() {
         </Sheet>
       )}
     </main>
+    </RulesContext.Provider>
   );
 }
 
@@ -235,6 +250,7 @@ function KioskSheet({
   fresh: (t: TeacherStatus) => TeacherStatus;
 }) {
   const t = fresh(step.t);
+  const rules = useContext(RulesContext);
   const home = () => setStep({ k: "home" });
   const header = (
     <>
@@ -255,10 +271,10 @@ function KioskSheet({
       <div className="stack">
         {header}
         <div className={`kiosk-big tone-${v.tone}`}>{why}</div>
-        <p className="muted">잠시 뒤 다시 확인하거나, 미리 줄을 서 두면 선생님이 돌아와서 전화로 연락해 주세요.</p>
+        <p className="muted">잠시 뒤 다시 확인하거나, 학번을 남겨 두면 선생님이 돌아와서 보실 수 있어요.</p>
         <div className="row kiosk-actions">
           <button className="btn" onClick={home}>처음으로</button>
-          <button className="btn primary" onClick={() => setStep({ k: "queue", t })}>미리 줄서기</button>
+          <button className="btn primary" onClick={() => setStep({ k: "queue", t })}>돌아오시면 불러 주세요</button>
         </div>
       </div>
     );
@@ -284,8 +300,8 @@ function KioskSheet({
     return (
       <div className="stack">
         {header}
-        <div className="kiosk-big tone-success" role="status">줄을 섰어요</div>
-        <p className="muted">선생님이 돌아오시면 남긴 번호로 연락해 주실 거예요. 전화번호는 연락이 끝나거나 오늘 밤이 지나면 지워져요.</p>
+        <div className="kiosk-big tone-success" role="status">남겨 두었어요</div>
+        <p className="muted">선생님이 돌아오시면 보시고 불러 주실 거예요. 급하면 잠시 뒤 다시 와서 확인해 주세요. 남긴 학번은 오늘 밤에 지워져요.</p>
         <button className="btn primary block" onClick={home}>닫기</button>
         <div className="kiosk-autoclose" aria-hidden="true">
           <span style={{ animationDuration: `${RESULT_SHOW_MS}ms` }} />
@@ -301,9 +317,9 @@ function KioskSheet({
         {header}
         <h2>무슨 일로 찾으세요?</h2>
         <div className="kiosk-cats">
-          {(Object.keys(CATEGORY_LABEL) as CallCategory[]).map((c) => (
-            <button key={c} className="btn kiosk-cat" onClick={() => setStep({ k: "id", t, category: c })}>
-              {CATEGORY_LABEL[c]}
+          {rules.categories.filter((c) => c.enabled).map((c) => (
+            <button key={c.code} className="btn kiosk-cat" onClick={() => setStep({ k: "id", t, category: c.code })}>
+              {c.label}
             </button>
           ))}
         </div>
@@ -333,44 +349,58 @@ function KioskSheet({
   );
 }
 
-function IdStep({
-  t,
-  category,
-  header,
-  setStep,
-}: {
+/** 학번 입력 상태: 자릿수와 형식은 학교마다 다르다. */
+function useStudentId() {
+  const { student_id_pattern, student_id_length } = useContext(RulesContext);
+  const pattern = useMemo(() => new RegExp(student_id_pattern), [student_id_pattern]);
+  const max = student_id_length ?? MAX_ID_LENGTH;
+  const [id, setId] = useState("");
+  const onDigit = useCallback((d: string) => setId((v) => (v.length < max ? v + d : v)), [max]);
+  const onBack = useCallback(() => setId((v) => v.slice(0, -1)), []);
+  const onClear = useCallback(() => setId(""), []);
+  return {
+    id, length: student_id_length, onDigit, onBack, onClear,
+    /** 다 눌렀는지(자릿수를 모르면 형식이 맞을 때) */
+    filled: student_id_length != null ? id.length === student_id_length : pattern.test(id),
+    valid: pattern.test(id),
+    name: student_id_length != null ? `학번 ${student_id_length}자리` : "학번",
+    nameObj: student_id_length != null ? `학번 ${student_id_length}자리를` : "학번을",
+  };
+}
+
+/** 누른 학번. 자릿수를 알면 칸으로 보인다. */
+function IdBoxes({ id, length }: { id: string; length: number | null }) {
+  return (
+    <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
+      {Array.from({ length: length ?? Math.max(id.length, 1) }, (_, i) => (
+        <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>
+      ))}
+    </div>
+  );
+}
+
+function IdStep({ t, category, header, setStep }: {
   t: TeacherStatus;
   category: CallCategory;
   header: React.ReactNode;
   setStep: (s: Step) => void;
 }) {
-  const [id, setId] = useState("");
+  const sid = useStudentId();
+  const label = useContext(RulesContext).categories.find((c) => c.code === category)?.label ?? "";
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const press = (d: string) => setId((v) => (v.length < 5 ? v + d : v));
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === "Backspace") setId((v) => v.slice(0, -1));
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, []);
 
   const send = async () => {
-    if (!validStudentId(id)) {
-      setErr("학번을 다시 확인해 주세요.");
-      return;
-    }
+    if (!sid.valid) return setErr("학번을 다시 확인해 주세요.");
     setBusy(true);
     setErr("");
     try {
       const call = await post<CallInfo>("/calls", {
         teacher_id: t.id,
         category,
-        auth: { method: "manual", student_id: id },
+        auth: { method: "manual", student_id: sid.id },
       });
-      setStep({ k: "waiting", t, call, sid: id });
+      setStep({ k: "waiting", t, call, sid: sid.id });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "호출하지 못했습니다.");
       setBusy(false);
@@ -380,23 +410,12 @@ function IdStep({
   return (
     <div className="stack">
       {header}
-      <h2>학번 5자리를 눌러 주세요</h2>
-      <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
-        {Array.from({ length: 5 }, (_, i) => (
-          <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>
-        ))}
-      </div>
-      <div className="keypad">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-          <button key={d} className="btn" onClick={() => press(d)}>{d}</button>
-        ))}
-        <button className="btn" onClick={() => setId("")} aria-label="모두 지우기">지움</button>
-        <button className="btn" onClick={() => press("0")}>0</button>
-        <button className="btn" onClick={() => setId((v) => v.slice(0, -1))} aria-label="한 자리 지우기">←</button>
-      </div>
+      <h2>{sid.nameObj} 눌러 주세요</h2>
+      <IdBoxes id={sid.id} length={sid.length} />
+      <Keypad onDigit={sid.onDigit} onBack={sid.onBack} onClear={sid.onClear} />
       {err && <div className="banner danger" role="alert">{err}</div>}
-      <button className="btn primary block" disabled={id.length !== 5 || busy} onClick={send}>
-        {CATEGORY_LABEL[category]}(으)로 호출하기
+      <button className="btn primary block" disabled={!sid.filled || busy} onClick={send}>
+        {label}(으)로 호출하기
       </button>
       <button className="btn block" onClick={() => setStep({ k: "home" })}>취소</button>
       <p className="muted">학번만 저장합니다. 이름이나 비밀번호는 묻지 않아요.</p>
@@ -404,7 +423,7 @@ function IdStep({
   );
 }
 
-/** 숫자 키패드(학번·전화번호 입력). 실제 키보드 숫자도 받는다. */
+/** 숫자 키패드. 실제 키보드 숫자도 받는다. */
 function Keypad({ onDigit, onBack, onClear }: { onDigit: (d: string) => void; onBack: () => void; onClear: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -426,34 +445,20 @@ function Keypad({ onDigit, onBack, onClear }: { onDigit: (d: string) => void; on
   );
 }
 
-/** 미리 줄서기: 학번 → 전화번호 → 남기기. */
+/** 돌아오시면 불러 주세요(미리 줄서기): 학번만 남긴다. 전화번호는 받지 않는다(사용자 승인 2026-12-29). */
 function QueueStep({ t, header, setStep }: { t: TeacherStatus; header: React.ReactNode; setStep: (s: Step) => void }) {
-  const [stage, setStage] = useState<"id" | "phone">("id");
-  const [id, setId] = useState("");
-  const [phone, setPhone] = useState("010");
+  const sid = useStudentId();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const isId = stage === "id";
-  const max = isId ? 5 : 11;
-  const set = isId ? setId : setPhone;
-  const onDigit = useCallback((d: string) => { set((v) => (v.length < max ? v + d : v)); setErr(""); }, [set, max]);
-  const onBack = useCallback(() => set((v) => v.slice(0, -1)), [set]);
-  const onClear = useCallback(() => set(isId ? "" : "010"), [set, isId]);
-
-  const next = () => {
-    if (!validStudentId(id)) return setErr("학번을 다시 확인해 주세요.");
-    setErr("");
-    setStage("phone");
-  };
   const submit = async () => {
-    if (!/^01[016789]\d{7,8}$/.test(phone)) return setErr("전화번호를 다시 확인해 주세요.");
+    if (!sid.valid) return setErr("학번을 다시 확인해 주세요.");
     setBusy(true);
     setErr("");
     try {
-      await post("/waitlist", { teacher_id: t.id, student_id: id, phone });
+      await post("/waitlist", { teacher_id: t.id, student_id: sid.id });
       setStep({ k: "queued", t });
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "줄을 서지 못했습니다.");
+      setErr(e instanceof ApiError ? e.message : "남기지 못했습니다.");
       setBusy(false);
     }
   };
@@ -461,23 +466,13 @@ function QueueStep({ t, header, setStep }: { t: TeacherStatus; header: React.Rea
   return (
     <div className="stack">
       {header}
-      <h2>{isId ? "미리 줄서기 · 학번 5자리" : "미리 줄서기 · 연락받을 전화번호"}</h2>
-      {isId ? (
-        <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
-          {Array.from({ length: 5 }, (_, i) => <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>)}
-        </div>
-      ) : (
-        <div className="kiosk-phone" aria-live="polite" aria-label={`입력한 전화번호 ${phone}`}>{phoneText(phone) || " "}</div>
-      )}
-      <Keypad onDigit={onDigit} onBack={onBack} onClear={onClear} />
+      <h2>돌아오시면 불러 주세요 · {sid.name}</h2>
+      <IdBoxes id={sid.id} length={sid.length} />
+      <Keypad onDigit={sid.onDigit} onBack={sid.onBack} onClear={sid.onClear} />
       {err && <div className="banner danger" role="alert">{err}</div>}
-      {isId ? (
-        <button className="btn primary block" disabled={id.length !== 5} onClick={next}>다음</button>
-      ) : (
-        <button className="btn primary block" disabled={phone.length < 10 || busy} onClick={submit}>줄서기</button>
-      )}
-      <button className="btn block" onClick={() => (isId ? setStep({ k: "home" }) : setStage("id"))}>{isId ? "취소" : "이전"}</button>
-      <p className="muted">전화번호는 이 선생님께만 보이고, 연락이 끝나거나 오늘 밤이 지나면 지워져요.</p>
+      <button className="btn primary block" disabled={!sid.filled || busy} onClick={submit}>남기기</button>
+      <button className="btn block" onClick={() => setStep({ k: "home" })}>취소</button>
+      <p className="muted">학번은 이 선생님께만 보이고 오늘 밤에 지워져요.</p>
     </div>
   );
 }
@@ -531,7 +526,7 @@ function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: (
   const now = useClock();
   const [rows, setRows] = useState<CallInfo[] | null>(null);
   const [target, setTarget] = useState<CallInfo | null>(null);
-  const [id, setId] = useState("");
+  const sid = useStudentId();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
@@ -547,23 +542,21 @@ function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: (
     const t = window.setInterval(load, 5000);
     return () => window.clearInterval(t);
   }, [load]);
-  const onDigit = useCallback((d: string) => { setId((v) => (v.length < 5 ? v + d : v)); setErr(""); }, []);
-  const onBack = useCallback(() => setId((v) => v.slice(0, -1)), []);
   const nameOf = (c: CallInfo) => tName(teachers.find((t) => t.id === c.teacher_id)?.name ?? c.teacher_name);
 
-  const pickTarget = (c: CallInfo) => { setTarget(c); setId(""); setErr(""); setDone(""); };
+  const pickTarget = (c: CallInfo) => { setTarget(c); sid.onClear(); setErr(""); setDone(""); };
   const cancel = async () => {
     if (!target) return;
-    if (!validStudentId(id)) {
+    if (!sid.valid) {
       setErr("학번을 다시 확인해 주세요.");
       return;
     }
     setBusy(true);
     try {
-      await post<CallInfo>(`/calls/${target.id}/cancel`, { student_id: id });
+      await post<CallInfo>(`/calls/${target.id}/cancel`, { student_id: sid.id });
       setDone(`${nameOf(target)} 선생님께 한 호출을 취소했어요.`);
       setTarget(null);
-      setId("");
+      sid.onClear();
       load();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "취소하지 못했습니다.");
@@ -578,15 +571,11 @@ function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: (
           <h2>호출 취소</h2>
           <span className="muted">{nameOf(target)} 선생님 · {hhmm(target.created_at)}</span>
         </div>
-        <p className="muted">호출할 때 누른 학번 5자리를 다시 눌러 주세요.</p>
-        <div className="kiosk-id" aria-live="polite" aria-label={`입력한 학번 ${id}`}>
-          {Array.from({ length: 5 }, (_, i) => (
-            <span key={i} className={i < id.length ? "on" : ""}>{id[i] ?? ""}</span>
-          ))}
-        </div>
-        <Keypad onDigit={onDigit} onBack={onBack} onClear={() => setId("")} />
+        <p className="muted">호출할 때 누른 {sid.nameObj} 다시 눌러 주세요.</p>
+        <IdBoxes id={sid.id} length={sid.length} />
+        <Keypad onDigit={sid.onDigit} onBack={sid.onBack} onClear={sid.onClear} />
         {err && <div className="banner danger" role="alert">{err}</div>}
-        <button className="btn danger block" disabled={id.length !== 5 || busy} onClick={cancel}>이 호출 취소하기</button>
+        <button className="btn danger block" disabled={!sid.filled || busy} onClick={cancel}>이 호출 취소하기</button>
         <button className="btn block" onClick={() => setTarget(null)}>뒤로</button>
       </div>
     );
@@ -607,7 +596,7 @@ function HistorySheet({ teachers, close }: { teachers: TeacherStatus[]; close: (
             <div className="list-main">
               <b>{nameOf(c)} 선생님</b>
               <span className="muted">
-                {hhmm(c.created_at)} · {CATEGORY_LABEL[c.category]} · {c.status === "PENDING" ? `기다리는 중 (${elapsed(c.created_at, now)})` : resultLabel(c)}
+                {hhmm(c.created_at)} · {c.category_label} · {c.status === "PENDING" ? `기다리는 중 (${elapsed(c.created_at, now)})` : resultLabel(c)}
               </span>
             </div>
             {c.status === "PENDING" && <button className="btn danger" onClick={() => pickTarget(c)}>취소</button>}

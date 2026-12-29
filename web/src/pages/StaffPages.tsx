@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useLocation } from "react-router";
 import { ApiError, api, get, post, put } from "../api/client";
 import { useLive } from "../api/live";
 import {
@@ -45,7 +45,9 @@ interface Lookup { student_id: string; grade: number; class_no: number; number: 
 export function StaffCallPage() {
   const meta = useMeta();
   const now = useTick();
-  const [sid, setSid] = useState("");
+  // 교사 화면의 줄선 학생에서 넘어오면 학번을 채워 둔다(주소에는 남기지 않는다)
+  const from = useLocation().state as { studentId?: string } | null;
+  const [sid, setSid] = useState(from?.studentId ?? "");
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [lookupErr, setLookupErr] = useState("");
   const [place, setPlace] = useState<number | "office">("office");

@@ -30,11 +30,12 @@ class CallItem:
     created_at: datetime
     expires_at: datetime
     auth_method: str = "manual"
+    label: str = ""  # 학교가 정한 용건 이름(서버의 category_label)
     responded: bool = False  # 이 선생님이 응답했는가(responded_at이 있고 상태가 응답 종류)
 
     @property
     def category_label(self) -> str:
-        return CATEGORY_LABEL.get(self.category, "기타")
+        return self.label or CATEGORY_LABEL.get(self.category, "기타")
 
     @property
     def is_pending(self) -> bool:
@@ -47,11 +48,10 @@ class CallItem:
 
 @dataclass(frozen=True)
 class WaitItem:
-    """미리 줄 선 학생(복도 단말기). 전화번호는 화면에만 두고 파일·로그에 남기지 않는다."""
+    """돌아오면 불러 달라고 학번을 남긴 학생(복도 단말기)."""
 
     id: int
     student_id: str
-    phone: str
     created_at: datetime
 
 
@@ -104,7 +104,7 @@ def icon_color(st: ViewState) -> IconColor:
 
 
 def badge_count(st: ViewState) -> int:
-    """동그라미 안 숫자: 대기 호출 + 확인 안 한 부재중 + 미리 줄 선 학생. 줄 선 학생은 '연락함'을 누를 때까지 빠지지 않는다."""
+    """동그라미 안 숫자: 대기 호출 + 확인 안 한 부재중 + 미리 줄 선 학생. 줄 선 학생은 '확인'을 누를 때까지 빠지지 않는다."""
     return len(st.pending) + len(st.unseen_missed) + len(st.waitlist)
 
 
@@ -167,6 +167,7 @@ def call_from_dict(d: dict) -> CallItem:
         created_at=_dt(d["created_at"]),
         expires_at=_dt(d["expires_at"]),
         auth_method=d.get("auth_method", "manual"),
+        label=d.get("category_label") or "",
         responded=d["status"] in RESPONDED_STATUSES,
     )
 
@@ -186,7 +187,7 @@ def apply_teacher(st: ViewState, d: dict) -> ViewState:
 
 
 def wait_from_dict(d: dict) -> WaitItem:
-    return WaitItem(id=int(d["id"]), student_id=d.get("student_id") or "", phone=d.get("phone") or "", created_at=_dt(d["created_at"]))
+    return WaitItem(id=int(d["id"]), student_id=d.get("student_id") or "", created_at=_dt(d["created_at"]))
 
 
 def apply_waitlist(st: ViewState, rows: list[dict]) -> ViewState:

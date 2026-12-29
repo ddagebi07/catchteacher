@@ -28,7 +28,30 @@ def test_all_plan_routes_exist(app):
 
 
 def test_healthz(client):
-    assert client.get("/api/healthz").json() == {"ok": True, "db": True}
+    r = client.get("/api/healthz")
+    assert r.status_code == 200 and r.json() == {"ok": True, "db": True, "scheduler": True}
+
+
+def test_healthz_fails_with_503_when_db_is_down(client, monkeypatch):
+    """바깥 감시 서비스는 상태 코드만 본다."""
+    from app import main
+
+    monkeypatch.setattr(main, "get_engine", lambda: (_ for _ in ()).throw(RuntimeError("db")))
+    r = client.get("/api/healthz")
+    assert r.status_code == 503 and r.json()["ok"] is False and r.json()["db"] is False
+
+
+def test_healthz_fails_when_scheduler_stalls(settings, engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    monkeypatch.setattr(main, "_tick", lambda _s: (_ for _ in ()).throw(RuntimeError("tick")))
+    with TestClient(main.create_app(settings)) as c:
+        assert c.get("/api/healthz").status_code == 200  # 막 켜진 동안은 정상
+        monkeypatch.setattr(main, "_last_tick_ok", main.time.monotonic() - main.SCHEDULER_STALL_S - 1)
+        r = c.get("/api/healthz")
+        assert r.status_code == 503 and r.json() == {"ok": False, "db": True, "scheduler": False}
 
 
 @pytest.mark.parametrize("method,path", [r for r in PLAN_ROUTES if r[1] not in (

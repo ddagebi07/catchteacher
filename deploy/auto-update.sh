@@ -49,10 +49,13 @@ main() {
 	fi
 
 	echo "업데이트 시작: ${cur:0:7} → ${new:0:7} ($(git -C "$SRC" log -1 --format=%s "$new"))"
-	systemctl start teachercall-backup
-	local backup
-	backup="$(ls -1t "$BACKUPS"/teachercall-*.db.gz 2>/dev/null | head -1 || true)"
-	echo "업데이트 전 백업: ${backup:-없음}"
+	# 서버 밖(S3)에 올리지 못해도 서버 안 백업이 새로 생겼으면 계속한다. S3 장애로 업데이트가 막히지 않게.
+	local before backup
+	before="$(date +%s)"
+	systemctl start teachercall-backup || echo "백업 서비스가 실패했습니다. 서버 안 백업이 있는지 확인합니다." >&2
+	backup="$(find "$BACKUPS" -name 'teachercall-*.db.gz' -newermt "@$((before - 1))" -print | sort | tail -1)"
+	[ -n "$backup" ] || { echo "백업을 만들지 못해 업데이트하지 않습니다." >&2; return 1; }
+	echo "업데이트 전 백업: $backup"
 
 	local script
 	script="$(mktemp)"

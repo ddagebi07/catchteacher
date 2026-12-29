@@ -12,11 +12,11 @@ import logging
 import time
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import admin_classrooms, admin_csv, admin_schools, admin_devices, agent, appointments, board, calls, classroom, devices, duties, layout, roster, staff, stream, students, teachers, waitlist
+from app.api import admin_classrooms, admin_csv, admin_policy, admin_schools, admin_devices, agent, appointments, board, calls, classroom, devices, duties, layout, roster, staff, stream, students, teachers, waitlist
 from app.config import Settings, get_settings
 from app.db import get_engine, session_scope
 from app.errors import install_handlers
@@ -27,6 +27,9 @@ log = logging.getLogger("teachercall")
 
 PRESENCE_REFRESH_S = 10
 _last_presence_refresh = float("-inf")
+# 스케줄러가 마지막으로 성공한 때. 이만큼 성공하지 못하면 healthz가 실패한다(호출 알림이 조용히 멈추는 것을 알리려고).
+SCHEDULER_STALL_S = 60
+_last_tick_ok = float("-inf")
 
 
 def _tick(settings: Settings) -> None:
@@ -37,7 +40,7 @@ def _tick(settings: Settings) -> None:
     from app.services import presence as presence_service
     from app.services import waitlist as waitlist_service
     from app.services import announcements, classrooms
-    from app.services import student_calls
+    from app.services import retention, student_calls
 
     with session_scope() as db:
         call_service.expire_due(db)
@@ -57,6 +60,7 @@ def _tick(settings: Settings) -> None:
             presence_service.refresh_all(db, settings)
             class_notice.notify_due(db, settings)
             lunch_ask.ask_due(db, settings)
+            retention.run_due(db, settings)
 
 
 NEIS_CHECK_S = 600
@@ -98,9 +102,11 @@ async def _neis_loop(stop: asyncio.Event, settings: Settings) -> None:
 
 async def _scheduler(stop: asyncio.Event, settings: Settings) -> None:
     """1초마다 DB에서 기한이 지난 항목을 처리한다(PLAN 3.3). 타이머를 메모리에만 두지 않는다."""
+    global _last_tick_ok
     while not stop.is_set():
         try:
             await asyncio.to_thread(_tick, settings)
+            _last_tick_ok = time.monotonic()
         except Exception:  # noqa: BLE001
             log.exception("스케줄러 오류")
         with contextlib.suppress(TimeoutError):
@@ -112,7 +118,8 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        global _last_presence_refresh
+        global _last_presence_refresh, _last_tick_ok
+        _last_tick_ok = time.monotonic()  # 켜지는 동안은 멈춘 것으로 보지 않는다
         _last_presence_refresh = float("-inf")  # 시작하자마자 한 번 계산
         stop = asyncio.Event()
         tasks = [asyncio.create_task(_scheduler(stop, settings)), asyncio.create_task(_neis_loop(stop, settings))] \
@@ -144,17 +151,22 @@ def create_app(settings: Settings | None = None, *, run_scheduler: bool = True) 
     api = APIRouter(prefix="/api")
 
     @api.get("/healthz", response_model=Health, tags=["상태"], summary="서버와 DB 상태")
-    def healthz() -> Health:
+    def healthz(response: Response) -> Health:
+        """정상이 아니면 503. 바깥 감시 서비스와 deploy/monitor.sh가 상태 코드만 보고도 알 수 있다."""
         try:
             with get_engine().connect() as conn:
                 conn.execute(text("SELECT 1"))
-            return Health(ok=True, db=True)
+            db_ok = True
         except Exception:  # noqa: BLE001
             log.exception("DB 상태 확인 실패")
-            return Health(ok=False, db=False)
+            db_ok = False
+        ticking = not run_scheduler or time.monotonic() - _last_tick_ok < SCHEDULER_STALL_S
+        if not (db_ok and ticking):
+            response.status_code = 503
+        return Health(ok=db_ok and ticking, db=db_ok, scheduler=ticking)
 
     for module in (devices, students, teachers, layout, roster, admin_devices, admin_csv, board, calls, appointments, waitlist, duties, stream, agent,
-                   staff, classroom, admin_classrooms, admin_schools):
+                   staff, classroom, admin_classrooms, admin_schools, admin_policy):
         api.include_router(module.router)
     api.include_router(teachers.teacher_router)
     app.include_router(api)

@@ -62,12 +62,14 @@ flowchart LR
 
 | 경로 | 허용 기기 | 상태 |
 | --- | --- | --- |
-| `GET /api/healthz` | 누구나 | ✅ |
+| `GET /api/healthz` | 누구나 | ✅ `{ok, db, scheduler}`. 이상하면 503 |
 | `GET /api/agent/latest`, `GET /api/agent/download` | 누구나 | ✅ 교사 PC 프로그램 최신판 `{build, version, sha256, size, url, updated_at}`과 exe. 웹의 `/download` 페이지가 이 두 경로로 큰 내려받기 버튼과 설치 안내를 보여 준다. 서버가 받아 둔 것이 없거나 받는 도중이면 404 `agent_unavailable` |
 | `POST /api/students/register` | 미인증(사이트 Origin) | ✅ |
 | `POST /api/students/unregister` | student | ✅ |
 | `POST /api/devices/pair` | 미인증 | ✅ |
-| `POST /api/devices/pair-by-name` | 미인증 | ✅ 교사 기기(PC 앱·휴대폰 웹 `client=web`·교사 앱)가 이름으로 등록. 관리자 권한이 있는 선생님은 web·app에서 403 `code_required`. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도, `TC_NAME_PAIRING=0`이면 404 |
+| `POST /api/devices/pair-by-name` | 미인증 | ✅ `{name, school_code, label, client, teacher_id?}`. 선생님이 이름과 학교 등록 코드로 등록. 코드 없음 403 `school_code_required`, 틀리거나 끝남 400 `invalid_school_code`. 관리자 권한이 있는 선생님은 web·app에서 403 `code_required`. 404 `unknown_teacher`, 409 `ambiguous_name`(`choices`로 `teacher_id` 선택). 실패는 `pair`와 같은 IP 한도 |
+| `GET·POST·DELETE /api/admin/join-code` | admin | ✅ 학교 등록 코드 상태·열기 `{hours}`·닫기. 코드는 열 때 한 번만 보임 |
+| `GET·PUT /api/admin/policy` | admin | ✅ 학교 규칙(일과시간, 학번 형식, 용건, 호출 시간·한도, 보관 일수, 음성). 비운 값은 서버 기본값. 화면은 `snapshot`의 `rules`로 받는다 |
 | `GET /api/me` | 모든 기기 | ✅ |
 | `GET /api/offices` | 모든 기기 | ✅ |
 | `GET /api/offices/{id}/teachers` | 모든 기기 | ✅ 재실은 시간표·근무 시간 자동 판정(10초마다)과 교사 수동 전환 |
@@ -83,8 +85,8 @@ flowchart LR
 | `POST /api/admin/csv/{kind}` | admin | ✅ `{content, dry_run}` → 추가·변경·삭제 목록. 오류면 400 `invalid_csv`와 `details`(행별 오류). 반영하면 재실 다시 계산 |
 | `POST /api/admin/csv/timetable/hwpx` | admin | ✅ `{data(base64), homeroom_for_blank}` → 학급별 시간표 hwpx를 교사별 시간표 CSV로(`csv`, `unknown` 명단에 없는 이름과 비슷한 명단 선생님, 학급·교사·수업 수). 반영하지 않음 |
 | `GET/PUT /api/admin/duties` | admin | ✅ 주요 업무 `{duties:[{category, name, teacher_ids}]}`. PUT은 전체를 순서대로 바꾼다. 키오스크 snapshot의 `duties` |
-| `POST /api/waitlist` | kiosk | ✅ 미리 줄서기 `{teacher_id, student_id, phone}`. 같은 학생은 번호만 바뀜 |
-| `GET /api/teacher/waitlist`, `POST /api/teacher/waitlist/{id}/done` | 교사 기기 | ✅ 줄선 학생 목록, 연락함(삭제). 자정에 자동 삭제. `waitlist.changed` 이벤트 |
+| `POST /api/waitlist` | kiosk | ✅ 미리 줄서기 `{teacher_id, student_id}`. 전화번호는 받지 않음 |
+| `GET /api/teacher/waitlist`, `POST /api/teacher/waitlist/{id}/done` | 교사 기기 | ✅ 줄선 학생 목록, 확인(삭제). 자정에 자동 삭제. `waitlist.changed` 이벤트 |
 | `POST /api/admin/csv/timetable/names` | admin | ✅ `{add:[{name, office_id}], link:[{name, teacher_id}]}` → 명단에 추가하거나 시간표 이름으로 연결. 하나라도 안 되면 아무것도 바꾸지 않음 |
 | `PUT /api/admin/offices/{id}/layout` | admin | ✅ 배치 전체 교체, `layout.changed` 이벤트. 교사 책상은 `rot`만 보내면 서버가 고정 크기로 정함(응답의 `desk`) |
 | `POST /api/calls` | student, kiosk | ✅ 학번 수동 입력. QR은 `qr_disabled`(M0 결정 전) |

@@ -3,6 +3,14 @@ export type DeviceKind =
 export type PresenceStatus = "PRESENT" | "IN_CLASS" | "AWAY";
 export type CallMode = "FREE" | "DND";
 export type CallCategory = "question" | "consult" | "submit" | "etc";
+/** 학교가 정한 규칙(관리 화면 '학교·학급'). 검사는 서버가 다시 한다. */
+export interface Rules {
+  /** 학번 정규식 */
+  student_id_pattern: string;
+  /** 학번 자릿수. 서버 설정으로 규칙을 직접 적은 학교는 null(자릿수를 모름) */
+  student_id_length: number | null;
+  categories: { code: CallCategory; label: string; enabled: boolean }[];
+}
 export type CallStatus =
   | "PENDING" | "ACCEPTED_NOW" | "ACCEPTED_LATER" | "DECLINED" | "CANCELLED" | "EXPIRED" | "UNAVAILABLE";
 
@@ -65,6 +73,8 @@ export interface CallInfo {
   teacher_name?: string;
   office_id?: number;
   category: CallCategory;
+  /** 학교가 정한 용건 이름 */
+  category_label: string;
   status: CallStatus;
   created_at: string;
   expires_at: string;
@@ -77,6 +87,7 @@ export interface CallInfo {
 export interface Snapshot {
   server_time: string;
   device_kind: DeviceKind;
+  rules: Rules;
   // kiosk / student / admin
   home_office_id?: number | null;
   offices?: Office[];
@@ -90,23 +101,15 @@ export interface Snapshot {
   tts_engine?: "browser" | "polly";
   // teacher
   teacher?: TeacherStatus | null;
-  /** 미리 줄선 학생(먼저 온 순). 연락함을 누르거나 자정이 지나면 지워진다 */
+  /** 미리 줄선 학생(먼저 온 순). 확인을 누르거나 자정이 지나면 지워진다 */
   waitlist?: WaitlistItem[];
 }
 
 export interface WaitlistItem {
   id: number;
   student_id: string;
-  phone: string;
   created_at: string;
 }
-
-export const CATEGORY_LABEL: Record<CallCategory, string> = {
-  question: "질문",
-  consult: "상담",
-  submit: "제출",
-  etc: "기타",
-};
 
 export const RESULT_LABEL: Record<CallStatus, string> = {
   PENDING: "기다리는 중",

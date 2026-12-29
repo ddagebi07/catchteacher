@@ -185,3 +185,30 @@ def test_multi_school_downgrade_with_one_school(tmp_path):
     command.downgrade(cfg, "f3b8e2d6a419")
     command.upgrade(cfg, "head")
     command.check(cfg)
+
+
+def test_waitlist_phone_numbers_are_erased(tmp_path):
+    """전화번호 열을 지우고(사용자 승인 2026-12-29) 줄선 학생은 남긴다. DB 파일에도 번호가 남지 않아야 한다."""
+    path = tmp_path / "m.db"
+    url = f"sqlite:///{path}"
+    cfg = _cfg(url)
+    command.upgrade(cfg, "b4e9c1a7d362")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO offices (id, school_id, name, active) VALUES (1, 1, '교무실A', 1)"))
+        c.execute(text("INSERT INTO teachers (id, school_id, office_id, name, auto_approve, unresponsive, missed_streak, active,"
+                       " is_admin) VALUES (1, 1, 1, '홍길동', 0, 0, 0, 1, 0)"))
+        c.execute(text("INSERT INTO waitlist (teacher_id, student_id, phone, created_at)"
+                       " VALUES (1, '10203', '01055556666', '2026-12-29 00:00:00')"))
+    eng.dispose()
+    assert b"01055556666" in path.read_bytes()
+    command.upgrade(cfg, "head")
+    eng = create_engine(url)
+    with eng.connect() as c:
+        assert c.execute(text("SELECT teacher_id, student_id FROM waitlist")).all() == [(1, "10203")]
+        assert "phone" not in {r[1] for r in c.execute(text("PRAGMA table_info(waitlist)"))}
+    eng.dispose()
+    assert b"01055556666" not in path.read_bytes()
+    command.downgrade(cfg, "b4e9c1a7d362")
+    command.upgrade(cfg, "head")
+    command.check(cfg)

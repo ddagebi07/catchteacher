@@ -84,9 +84,9 @@ class ApiClient:
             raise ApiError(400, "wrong_code", "선생님 PC용 코드가 아니에요. 관리자에게 '선생님 PC용 코드'를 다시 받아 주세요.")
         return PairResult(out["device_kind"], out["token"])
 
-    def pair_by_name(self, name: str, label: str, teacher_id: int | None = None) -> PairResult:
-        """이름으로 등록(내부 전용 앱, 사용자 지시 2026-12-01). 이름이 겹치면 ApiError(code=ambiguous_name, extra['choices'])."""
-        body: dict = {"name": name.strip(), "label": label[:100]}
+    def pair_by_name(self, name: str, school_code: str, label: str, teacher_id: int | None = None) -> PairResult:
+        """이름과 학교 등록 코드로 등록(사용자 승인 2026-12-29). 이름이 겹치면 ApiError(code=ambiguous_name, extra['choices'])."""
+        body: dict = {"name": name.strip(), "school_code": "".join(school_code.split()).upper(), "label": label[:100]}
         if teacher_id is not None:
             body["teacher_id"] = teacher_id
         out = self._req("POST", "/devices/pair-by-name", body)

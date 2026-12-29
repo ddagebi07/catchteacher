@@ -80,7 +80,7 @@ function App() {
             kinds={["teacher_web", "teacher_app"]}
             title="교사 화면"
             byName
-            hint="선생님 성명을 한글로 넣고 '연결'을 누르세요. 관리자에게 받은 등록 코드 8자리를 넣어도 됩니다."
+            hint="선생님 성명과 학교 관리자에게 받은 학교 등록 코드를 넣고 '연결'을 누르세요. 1회용 등록 코드를 받았으면 그 코드만 넣으면 됩니다."
           >
             {(me) => <TeacherPage me={me} />}
           </DeviceGate>

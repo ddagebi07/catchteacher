@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLive, type LiveEvent } from "../api/live";
-import { CATEGORY_LABEL } from "../api/types";
 import { ConnBanner, clockText, elapsed, tName, useClock } from "../components/common";
 import { SeatMap } from "../components/SeatMap";
 import { announce, announcementText, chime, hasKoreanVoice, speak, ttsSupported, tryUnlock } from "../components/sound";
@@ -74,7 +73,7 @@ export function BoardPage() {
             <div key={c.id} className="board-call">
               <div className="board-call-teacher">{tName(c.teacher_name)}</div>
               <div className="board-call-detail">
-                학번 {c.student_id} · {CATEGORY_LABEL[c.category]} · {elapsed(c.created_at, now)}
+                학번 {c.student_id} · {c.category_label} · {elapsed(c.created_at, now)}
               </div>
             </div>
           ))}

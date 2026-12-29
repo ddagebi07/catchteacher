@@ -105,7 +105,7 @@ class DemoBackend(QObject):
 
     def create_test_waitlist(self) -> None:
         n = max((w.id for w in self.state.waitlist), default=0) + 1
-        item = WaitItem(n, f"{random.randint(1, 3)}{random.randint(1, 9):02d}{random.randint(1, 30):02d}", "01012345678", _now())
+        item = WaitItem(n, f"{random.randint(1, 3)}{random.randint(1, 9):02d}{random.randint(1, 30):02d}", _now())
         self.state = replace(self.state, waitlist=(*self.state.waitlist, item))
         self.changed.emit(self.state)
 

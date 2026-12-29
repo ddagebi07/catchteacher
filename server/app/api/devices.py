@@ -36,6 +36,7 @@ from app.schemas import (
     WebPushUnsubscribeIn,
 )
 from app.services import devices as device_service
+from app.services import joincode
 from app.services.ratelimit import limiter
 
 router = APIRouter(tags=["기기"])
@@ -70,7 +71,7 @@ def pair(
     return PairOut(device_kind=issued.device.kind, token=issued.token)  # type: ignore[arg-type]
 
 
-@router.post("/devices/pair-by-name", response_model=PairOut, summary="선생님 이름으로 기기 등록(PC 앱·휴대폰 웹·교사 앱)")
+@router.post("/devices/pair-by-name", response_model=PairOut, summary="학교 등록 코드와 선생님 이름으로 기기 등록(PC 앱·휴대폰 웹·교사 앱)")
 def pair_by_name(
     body: PairByNameIn,
     request: Request,
@@ -78,9 +79,7 @@ def pair_by_name(
     db: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> PairOut:
-    """내부 전용 앱이라 이름만으로 등록한다(사용자 지시 2026-12-01). 틀린 시도는 코드 등록과 같은 속도 제한을 쓴다."""
-    if not settings.NAME_PAIRING:
-        raise ApiError(404, "not_found", "이 방법은 지금 쓸 수 없습니다. 관리자에게 등록 코드를 받아 주세요.")
+    """관리자가 연 학교 등록 코드가 있어야 이름으로 등록한다(사용자 승인 2026-12-29). 틀린 코드는 코드 등록과 같은 속도 제한을 쓴다."""
     if body.client == "web":
         require_site_origin(request, settings)
     else:
@@ -89,11 +88,20 @@ def pair_by_name(
     wait = limiter.retry_after("pair_fail", ip, settings.RL_PAIR_FAIL_PER_IP, settings.RL_PAIR_FAIL_WINDOW_S)
     if wait is not None:
         raise ApiError(429, "rate_limited", "시도가 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
+    if not body.school_code.strip():
+        raise ApiError(403, "school_code_required", "학교 등록 코드도 넣어 주세요. 코드는 학교 관리자에게 받으세요.")
+    school_id = joincode.school_for(db, body.school_code)
+    if school_id is None:
+        limiter.hit("pair_fail", ip)
+        raise ApiError(400, "invalid_school_code", "학교 등록 코드가 맞지 않거나 끝났습니다. 관리자에게 새 코드를 받아 주세요.")
+    wait = limiter.retry_after("pair_name", ip, settings.RL_PAIR_NAME_PER_IP, settings.RL_PAIR_FAIL_WINDOW_S)
+    if wait is not None:
+        raise ApiError(429, "rate_limited", "시도가 너무 많습니다. 잠시 뒤 다시 해 주세요.", wait)
     try:
-        issued = device_service.pair_teacher_by_name(db, body.name, body.label, body.teacher_id, body.client)
+        issued = device_service.pair_teacher_by_name(db, school_id, body.name, body.label, body.teacher_id, body.client)
     except ApiError as e:
         if e.code in ("unknown_teacher", "code_required"):
-            limiter.hit("pair_fail", ip)
+            limiter.hit("pair_name", ip)
         raise
     db.commit()
     if body.client == "web":

@@ -21,7 +21,7 @@ from app.errors import ApiError
 from app.models import Announcement, CallPlace, Classroom, StudentCall, Teacher
 from app.schemas import Strict
 from app.services import announcements as ann_service
-from app.services import audit, classrooms, events, site, studentid, tenancy
+from app.services import audit, classrooms, events, policy, site, studentid, tenancy
 from app.services import student_calls as sc_service
 
 router = APIRouter(prefix="/staff", tags=["교직원"])
@@ -55,7 +55,7 @@ def meta(auth: Auth = Depends(STAFF), db: Session = Depends(get_session)) -> dic
 @router.get("/students/{student_id}", summary="학번으로 학년·반·번호와 칠판 연결 확인")
 def student(student_id: str, auth: Auth = Depends(STAFF), db: Session = Depends(get_session),
             settings: Settings = Depends(get_settings)) -> dict:
-    no = studentid.parse(settings, student_id)
+    no = studentid.parse(policy.for_school(db, settings, auth.school_id), student_id)
     room = sc_service.find_classroom(db, tenancy.school_of(db, auth.device), no)
     online = events.broker.connected(events.classroom_boards(room.id))
     return {"student_id": no.student_id, "grade": no.grade, "class_no": no.class_no, "number": no.number,
@@ -70,7 +70,7 @@ class StudentCallIn(Strict):
 @router.post("/student-calls", status_code=201, summary="학생 호출 보내기")
 def create_call(body: StudentCallIn, auth: Auth = Depends(STAFF), db: Session = Depends(get_session),
                 settings: Settings = Depends(get_settings)) -> dict:
-    no = studentid.parse(settings, body.student_id)
+    no = studentid.parse(policy.for_school(db, settings, auth.school_id), body.student_id)
     t, name = _caller(db, auth)
     c = sc_service.create(db, settings, school_id=tenancy.school_of(db, auth.device), origin=auth.device, caller=t, caller_name=name, no=no, place_id=body.place_id)
     audit.record(db, "student_call.created", f"student_call:{c.id}", {"student_id": c.student_id}, auth.device.id)

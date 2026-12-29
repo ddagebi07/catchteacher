@@ -47,7 +47,7 @@ class Settings(BaseSettings):
         description="X-Forwarded-For를 믿을 프록시(Caddy) 주소",
     )
 
-    # PLAN 0.2
+    # PLAN 0.2. 학교마다 다를 수 있는 값은 관리 화면(/admin/site)에서 덮어쓴다(services/policy.py).
     # 학년 1~3, 반 01~10, 번호 01~30(사용자 지시 2026-12-01, 추후 세밀화 예정)
     # 학번에서 학년·반·번호를 읽으려면 이름 그룹 grade, class, number가 있어야 한다(전자칠판 학생 호출). 학교마다 바꾼다.
     STUDENT_ID_REGEX: str = r"^(?P<grade>[1-3])(?P<class>0[1-9]|10)(?P<number>0[1-9]|[12]\d|30)$"
@@ -99,11 +99,18 @@ class Settings(BaseSettings):
     PAIR_CODE_TTL_H: int = 24
     PHONE_CODE_TTL_MIN: int = 10
 
+    # 기록 보관(services/retention.py). 호출·예약은 학교마다 관리 화면에서 바꿀 수 있고 여기는 기본값이다.
+    RETENTION_DAYS: int = Field(365, ge=30, le=1095)
+    AUDIT_RETENTION_DAYS: int = Field(1095, ge=365, le=3650)
+
+    # 서버 밖 백업(app/offsite.py). 주소는 deploy/backup.sh가 TC_BACKUP_S3_URI로 읽는다.
+    BACKUP_S3_REGION: str = "ap-northeast-2"
+
     # 속도 제한 (PLAN 4.4): 횟수 / 창(초)
-    # 교사 PC 앱 이름 등록(사용자 지시 2026-12-01: 내부 전용이라 유출 우려가 낮다). 끄면 등록 코드만 쓴다.
-    NAME_PAIRING: bool = True
     RL_PAIR_FAIL_PER_IP: int = 10
     RL_PAIR_FAIL_WINDOW_S: int = 600
+    # 학교 코드는 맞고 이름만 틀린 시도. 등록하는 날 온 교무실이 한 IP에서 쓰므로 코드 실패보다 넉넉하게 둔다.
+    RL_PAIR_NAME_PER_IP: int = 60
     RL_STUDENT_REGISTER_PER_IP: int = 30
     RL_STUDENT_REGISTER_WINDOW_S: int = 600
     RL_KIOSK_CALL_PER_MIN: int = 10

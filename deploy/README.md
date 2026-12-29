@@ -61,11 +61,12 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/main/deploy/
    sudo teachercall pair-code board 교무실A      # 스탠바이미 → /board
    sudo teachercall pair-code teacher 홍길동     # 교사 PC → /teacher
    ```
+   선생님이 여럿이면 `/admin/devices`의 '선생님 한꺼번에 등록'에서 학교 등록 코드를 연다(서버에서는 `sudo teachercall pair-code school`). 선생님은 PC 프로그램이나 `/teacher`에서 이름과 그 코드로 스스로 등록한다. 이름만으로는 등록되지 않는다.
 3. `/admin`에서 자리 배치를 저장한다.
 
 명단은 위 CSV 대신 관리자 화면 `/admin/roster`에서도 추가·수정할 수 있다(화면에는 이름 뒤에 T가 붙음). 같은 화면에서 특정 선생님에게 관리자 권한을 주면, 그 선생님의 교사 화면에 '관리' 버튼이 생긴다.
 
-4. 시간표. 관리자 화면 `/admin/schedule`에서 선생님 시간표, 교시표, 학사일정 CSV를 올린다. 양식 예시는 화면에 표로 나온다(예: 시간표는 `선생님,월,화,수,목,금` 머리글에 칸마다 수업 교시 번호). 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 근무 시간은 `/etc/teachercall/env`의 `TC_WORK_START`, `TC_WORK_END`.
+4. 시간표. 관리자 화면 `/admin/schedule`에서 선생님 시간표, 교시표, 학사일정 CSV를 올린다. 양식 예시는 화면에 표로 나온다(예: 시간표는 `선생님,월,화,수,목,금` 머리글에 칸마다 수업 교시 번호). 지금 내용을 내려받아 엑셀에서 고친 뒤 다시 올려도 된다(엑셀 CSV 그대로 됨). 반영하면 근무 시간(기본 08:00~17:00)의 수업 칸은 '수업 중', 그 밖은 '재실', 근무 시간 밖·주말·휴일은 '부재'로 자동으로 바뀐다. 선생님이 직접 바꾸면 다음 교시까지 그 값이 먼저다. 일과시간은 관리자 화면 `/admin/site`의 '학교 규칙'에서 학교마다 정한다. 학번 형식, 용건, 호출 시간, 기록 보관 일수도 같은 곳에 있다.
 
 ## 자동 업데이트
 
@@ -145,10 +146,48 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/dev/deploy/i
 ## 백업
 
 - 매일 서울 03:30에 `sqlite3 .backup`을 하고, 손상 검사를 한 뒤 압축한다. 서버 안에 14일 보관한다.
-- 같은 디스크 밖 보관(PLAN 11)은 둘 중 하나를 AWS에서 직접 설정한다.
-  - 쉬운 방법: EC2 콘솔 → 수명 주기 관리자(Data Lifecycle Manager)에서 이 볼륨의 매일 스냅샷, 7~14개 보관.
-  - S3: 버킷과 인스턴스 역할 권한(`s3:PutObject`)을 만들고, `aws` CLI를 설치한 뒤 `/etc/teachercall/env`에 `TC_BACKUP_S3_URI=s3://버킷/teachercall`을 넣는다.
-- 복원은 처음 한 번 시험한다: `sudo systemctl start teachercall-backup` → 위 복원 명령 → 화면이 그대로인지 확인.
+- 서버 밖(S3) 보관을 켜지 않으면 디스크가 고장 났을 때 백업도 함께 잃는다. 아래처럼 한 번 켠다.
+
+### 서버 밖 백업 켜기 (S3)
+
+1. 버킷 만들기: AWS 콘솔 위쪽의 CloudShell을 열고 붙여 넣는다. `BUCKET`은 세상에 하나뿐인 이름으로 바꾼다. 공개는 모두 막고, 35일이 지난 백업은 지운다.
+   ```
+   BUCKET=여기에-버킷-이름
+   aws s3api create-bucket --bucket "$BUCKET" --region ap-northeast-2 --create-bucket-configuration LocationConstraint=ap-northeast-2
+   aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+   aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration '{"Rules":[{"ID":"expire","Status":"Enabled","Filter":{"Prefix":"teachercall/"},"Expiration":{"Days":35}}]}'
+   ```
+2. 권한: IAM → 역할 → 이 EC2에 붙은 역할 → 권한 추가 → 인라인 정책 생성 → JSON, 이름 `teachercall-backup`. 서버는 지울 권한이 없다.
+   ```
+   {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"], "Resource": "arn:aws:s3:::여기에-버킷-이름/teachercall/*"}]}
+   ```
+3. 서버(Session Manager)에서:
+   ```
+   sudo sed -i '/^TC_BACKUP_S3_URI=/d' /etc/teachercall/env
+   echo 'TC_BACKUP_S3_URI=s3://여기에-버킷-이름/teachercall' | sudo tee -a /etc/teachercall/env
+   sudo systemctl start teachercall-backup && sudo journalctl -u teachercall-backup -n 5
+   ```
+   `서버 밖 백업: s3://…`가 보이면 된 것이다.
+
+### 복원 시험 (처음 한 번)
+
+개발 서버에서 먼저 한다. 복원하는 동안 서버가 몇 초 멈추고, 지금 DB는 `teachercall.db.before-restore-…`로 남는다. 백업 뒤에 생긴 기록은 사라지므로 바로 앞에서 백업한다.
+
+```
+sudo systemctl start teachercall-backup
+sudo journalctl -u teachercall-backup -n 5      # s3://… 주소를 복사
+sudo /opt/teachercall/src/deploy/restore.sh s3://…/teachercall-YYYYMMDD-HHMMSS.db.gz
+```
+끝나면 화면의 명단·자리 배치·시간표가 그대로인지 본다.
+
+## 장애 알림
+
+`teachercall-monitor`가 5분마다 웹 응답, 디스크(90%), 백업(30시간), 업데이트 실패를 확인하고, 달라졌을 때와 계속될 때 하루 한 번 알린다. 알림에는 도메인과 문제만 들어간다.
+
+1. Slack이나 Discord 채널에서 수신 웹훅 주소를 만든다.
+2. 서버가 통째로 꺼진 것까지 알려면 healthchecks.io 같은 서비스에서 확인 주소를 만든다(주기 5분, 유예 15분).
+3. 서버에서 `sudo nano /etc/teachercall/env`로 `TC_ALERT_WEBHOOK_URL=`과 `TC_HEARTBEAT_URL=`에 넣는다(없으면 줄을 새로 쓴다). 두 주소는 비밀값이다.
+4. `sudo systemctl start teachercall-monitor && sudo journalctl -u teachercall-monitor -n 10`. 시험하려면 `sudo systemctl stop teachercall` 뒤 다시 실행해 알림을 받고, `sudo systemctl start teachercall`로 켠다.
 
 ## 파일
 
@@ -157,8 +196,9 @@ curl -fsSL https://raw.githubusercontent.com/ddagebi07/catchteacher/dev/deploy/i
 | `install.sh` | 설치·업데이트 |
 | `Caddyfile` | HTTPS, `/api/*` 프록시(`/api/stream`은 버퍼링 없음), 웹 정적 파일과 SPA |
 | `teachercall.service` | 서버. 워커 1개, 전용 사용자, systemd 보안 옵션 |
-| `teachercall-backup.service`, `.timer`, `backup.sh` | 매일 백업, 14일 보관, 선택적 S3 |
-| `restore.sh` | 백업 복원(기존 DB는 옆에 남김) |
+| `teachercall-backup.service`, `.timer`, `backup.sh` | 매일 백업, 14일 보관, 선택적 S3. S3에 올리지 못하면 실패로 끝나고 서버 안 백업은 남음 |
+| `teachercall-monitor.service`, `.timer`, `monitor.sh` | 5분마다 장애 확인과 알림 |
+| `restore.sh` | 백업 복원. 서버 안 파일이나 `s3://` 주소(기존 DB는 옆에 남김) |
 | `teachercall-agent.service`, `.timer`, `fetch-agent.sh` | 10분마다 GitHub Releases의 교사 PC 프로그램 최신판을 받아 `/var/lib/teachercall/agent`에 둠(`/usr/local/sbin/teachercall-fetch-agent`). 끄기: `TC_AGENT_FETCH=false`. PC는 `/api/agent/latest`로 가져간다 |
 | `teachercall-update.service`, `.timer`, `auto-update.sh` | 10분마다 자동 업데이트(`/usr/local/sbin/teachercall-update`), 실패하면 되돌림 |
 | `teachercall-cli` | `/usr/local/bin/teachercall`. 관리 CLI를 서버와 같은 사용자·설정으로 실행 |

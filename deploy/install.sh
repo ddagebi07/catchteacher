@@ -138,6 +138,8 @@ install -m 644 "$SRC/deploy/teachercall-backup.service" /etc/systemd/system/teac
 install -m 644 "$SRC/deploy/teachercall-backup.timer" /etc/systemd/system/teachercall-backup.timer
 install -m 644 "$SRC/deploy/teachercall-update.service" /etc/systemd/system/teachercall-update.service
 install -m 644 "$SRC/deploy/teachercall-update.timer" /etc/systemd/system/teachercall-update.timer
+install -m 644 "$SRC/deploy/teachercall-monitor.service" /etc/systemd/system/teachercall-monitor.service
+install -m 644 "$SRC/deploy/teachercall-monitor.timer" /etc/systemd/system/teachercall-monitor.timer
 install -m 755 "$SRC/deploy/auto-update.sh" /usr/local/sbin/teachercall-update
 install -m 644 "$SRC/deploy/teachercall-agent.service" /etc/systemd/system/teachercall-agent.service
 install -m 644 "$SRC/deploy/teachercall-agent.timer" /etc/systemd/system/teachercall-agent.timer
@@ -149,9 +151,11 @@ caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 
 mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 
 systemctl daemon-reload
-systemctl enable --quiet teachercall teachercall-backup.timer teachercall-update.timer teachercall-agent.timer caddy
+systemctl enable --quiet teachercall teachercall-backup.timer teachercall-update.timer teachercall-agent.timer teachercall-monitor.timer caddy
 systemctl restart teachercall
-systemctl start teachercall-backup.timer teachercall-update.timer teachercall-agent.timer
+systemctl start teachercall-backup.timer teachercall-update.timer teachercall-agent.timer teachercall-monitor.timer
+# 처음 설치하면 03:30까지 백업이 없으므로 바로 하나 만든다
+ls "$STATE"/backups/teachercall-*.db.gz >/dev/null 2>&1 || systemctl start teachercall-backup || echo "첫 백업에 실패했습니다: journalctl -u teachercall-backup"
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 say "9/9 확인"
